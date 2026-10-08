@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} کے لیے آپ کی رضامندی {{expiry_date}} کو ختم ہوگی۔ تجدید کریں یا ختم ہونے دیں: {{link}}

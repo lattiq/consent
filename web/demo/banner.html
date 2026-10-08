@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cookie banner demo</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 46rem; padding: 1rem 1rem 12rem; background: #f6f7f9; color: #1b1f24; }
+  @media (prefers-color-scheme: dark) { body { background: #0c0f13; color: #e6e9ec; } a { color: #6cb2f5; } }
+  pre { background: #8882; padding: .75rem; min-height: 3rem; }
+</style>
+</head>
+<body>
+<h1>Acme Lending: cookie banner</h1>
+<p>The two optional purposes of the lending notice stand in for cookie categories here. A gated script runs only after its purpose is granted.</p>
+<pre id="log" aria-live="polite">No optional script has run.</pre>
+<p><a href="/">Notice demo</a> | <a href="/manage.html">Manage consent</a></p>
+
+<script type="text/plain" data-consent="loan-offers-sms">document.getElementById('log').textContent += 'loan-offers-sms script ran\n';</script>
+<script type="text/plain" data-consent="partner-cross-sell">document.getElementById('log').textContent += 'partner-cross-sell script ran\n';</script>
+
+<consent-banner notice-url="/proxy/notices/onboarding" capture-url="/proxy/captures" purposes="loan-offers-sms,partner-cross-sell"></consent-banner>
+<script type="module">
+  import '/consent-banner.js';
+  const log = document.getElementById('log');
+  if (log.textContent.startsWith('No optional')) log.textContent = '';
+  consent.onChange((g) => { if (!Object.values(g).some(Boolean)) log.textContent += 'no optional purpose granted\n'; });
+</script>
+</body>
+</html>

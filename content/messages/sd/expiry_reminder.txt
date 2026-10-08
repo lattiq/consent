@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} لاءِ توهانجي رضامندي {{expiry_date}} تي ختم ٿيندي. تجديد ڪريو يا ختم ٿيڻ ڏيو: {{link}}

@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}}গীদমক নঙগী সম্মতি {{expiry_date}} ফাওবা নবীকরণ তৌখ্রে। ব্যবস্থা তৌরো: {{link}}

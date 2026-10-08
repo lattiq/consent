@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} لاءِ توهانجي رضامندي {{expiry_date}} تائين تجديد ٿي وئي. انتظام ڪريو: {{link}}

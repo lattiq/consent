@@ -1,0 +1,54 @@
+version: "2"
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gocritic
+    - misspell
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - copyloopvar
+    - intrange
+
+  settings:
+    errcheck:
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+        - (*encoding/json.Encoder).Encode
+        # CLI output to stdout/stderr. A failed write to a closed terminal has
+        # nowhere useful to be reported.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        # Closing a response body after it has been read: nothing to recover.
+        - (io.ReadCloser).Close
+    gocritic:
+      disabled-checks:
+        - ifElseChain
+
+  exclusions:
+    paths:
+      - node_modules
+    rules:
+      # Test cleanup (Close, Stop, RemoveAll on teardown) has no one to report to.
+      - path: _test\.go
+        linters:
+          - errcheck
+        text: "Error return value of `(.*\\.)?(Close|Stop|RemoveAll)` is not checked"
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+output:
+  sort-order:
+    - file

@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} માટે તમારી સંમતિ {{expiry_date}}ના રોજ પૂરી થશે. નવીનીકરણ કરો અથવા પૂરી થવા દો: {{link}}

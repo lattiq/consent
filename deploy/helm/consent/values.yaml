@@ -1,0 +1,54 @@
+# Image to run. An empty tag uses the chart's appVersion.
+image:
+  repository: consent
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Number of API pods. Jobs run on whichever pod holds the leader lock.
+replicaCount: 2
+
+# Existing Secrets. Create them before install: the migrate hook runs first.
+database:
+  existingSecret: consent-db   # Secret holding the connection URL
+  key: url
+signingKey:
+  existingSecret: consent-signing   # Secret holding the Ed25519 private key
+  key: signing.key
+
+# The fiduciary config as a YAML string. Notice files go in config.files.
+config:
+  file: ""
+  files: {}   # path under the config directory -> file content
+
+# Extra arguments for `consent serve`.
+extraArgs: []
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The admin listener serves /metrics. It is never exposed by the Service.
+adminPort: 9090
+
+resources:
+  requests: {cpu: 250m, memory: 256Mi}
+  limits: {memory: 512Mi}
+
+podDisruptionBudget:
+  minAvailable: 1
+
+# Optional HorizontalPodAutoscaler on CPU. Replaces replicaCount when enabled.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+# Optional Prometheus Operator ServiceMonitor for the admin port.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

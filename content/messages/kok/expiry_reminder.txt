@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} खातीर तुमची सम्मती {{expiry_date}} दिसा संपतली. नवी करात वा संपूंक सोडात: {{link}}

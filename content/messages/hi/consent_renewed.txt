@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} के लिए आपकी सहमति {{expiry_date}} तक नवीनीकृत हुई। प्रबंधित करें: {{link}}

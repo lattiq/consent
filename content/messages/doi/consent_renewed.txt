@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} लेई तुंदी सहमति {{expiry_date}} तगर नमीं कीती गेई। प्रबंध करो: {{link}}

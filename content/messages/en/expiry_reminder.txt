@@ -1,0 +1,1 @@
+{{fiduciary_name}}: your consent for {{purpose_name}} ends on {{expiry_date}}. Renew or let it end: {{link}}

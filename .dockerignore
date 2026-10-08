@@ -1,0 +1,15 @@
+.git
+.github
+.data
+dist
+docs
+deploy
+web/demo
+*.test
+consent
+node_modules
+sdk
+web
+console
+bin
+*.tar.gz

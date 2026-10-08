@@ -1,0 +1,1 @@
+{{fiduciary_name}}: your consent for {{purpose_name}} is renewed until {{expiry_date}}. Manage it: {{link}}

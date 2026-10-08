@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} માટે તમારી પસંદગી બદલાઈ. જુઓ કે પાછી ખેંચો: {{link}}

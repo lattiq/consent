@@ -1,0 +1,16 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "consent.fullname" . }}
+  labels:
+    {{- include "consent.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "consent.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: admin
+  endpoints:
+    - port: admin
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}

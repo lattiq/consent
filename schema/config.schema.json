@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lattiq/consent/schema/config.schema.json",
+  "title": "Consent Lifecycle Manager fiduciary config",
+  "description": "Shape of the fiduciary's config file (YAML or JSON). Semantic rules (version monotonicity, R.3 notice checks, references) are enforced by `consent config validate`. See docs/design.md section 9.",
+  "type": "object",
+  "required": ["fiduciary", "policy", "data_items", "systems", "purposes", "notices"],
+  "additionalProperties": false,
+  "properties": {
+    "fiduciary": {
+      "type": "object",
+      "required": ["id", "name", "contact"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "rights_link": {
+          "type": "string",
+          "format": "uri",
+          "description": "Fallback link in messages for a consent purpose no notice covers (design section 14). Required by the validator in that case."
+        },
+        "contact": {
+          "type": "object",
+          "description": "DPO or authorised contact shown in every notice as contact_name and contact_email (Act s.6(3)).",
+          "required": ["name", "email"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "email": { "type": "string", "format": "email", "maxLength": 200 }
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["defaults"],
+      "additionalProperties": false,
+      "description": "Settings that loosen the DPDPA defaults. Omitted keys take the value from defaults/dpdpa.yaml.",
+      "properties": {
+        "defaults": { "type": "string", "const": "dpdpa" },
+        "preselect_optional": { "type": "boolean", "description": "CAP-2. Allow optional purposes to be pre-selected." },
+        "explicit_accept_mandatory": { "type": "boolean", "description": "CAP-3. Mandatory purposes must be accepted explicitly, never pre-selected." },
+        "old_notice_capture": { "type": "string", "enum": ["accept_and_flag", "refuse"], "description": "CAP rules. What to do with a capture against a notice version that is not current." },
+        "mapped_systems_only": { "type": "boolean", "description": "USE-4. Only systems mapped to a purpose may check or receive changes for it." },
+        "reask_after_decline_days": { "type": "integer", "minimum": 0, "maximum": 3650, "description": "USE rules. Days before a declined purpose may be asked again by a system or operator. 0 disables." },
+        "superseded_grace_days": { "type": "integer", "minimum": 0, "maximum": 365, "description": "MAN-3. Days a superseded consent stays valid." },
+        "expiry_reminder_days": { "type": "integer", "minimum": 0, "maximum": 365, "description": "MAN-4. Days before expiry to emit a reminder. Overridable per purpose." },
+        "principal_id_pattern": { "type": "string", "minLength": 1, "maxLength": 256, "description": "RE2 expression every principal id must match in full, for example ^[a-f0-9]{64}$ for SHA-256 hex. Ids are always limited to [A-Za-z0-9._:@-]{1,128}. Unset accepts any such id." }
+      }
+    },
+    "channels": {
+      "type": "array",
+      "description": "CAP-6. Fiduciary-defined channel labels in addition to the defaults (app, web, branch, call_centre, whatsapp, sms, ivr, cookie).",
+      "items": { "$ref": "#/$defs/id" },
+      "uniqueItems": true
+    },
+    "messages": {
+      "type": "object",
+      "description": "Where rendered acknowledgements and reminders go on the feed. Omit to write no message events.",
+      "required": ["system"],
+      "additionalProperties": false,
+      "properties": {
+        "system": { "$ref": "#/$defs/id" }
+      }
+    },
+    "data_items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "systems": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    "purposes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "version", "label", "description", "data_items", "legal_basis", "mandatory", "validity", "systems", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "version": { "type": "integer", "minimum": 1, "description": "DEF-7. Declared by the author; must increase when the purpose changes." },
+          "label": { "$ref": "#/$defs/text" },
+          "description": { "$ref": "#/$defs/text", "description": "DEF-1, R.3(b)(ii). Specific description of the goods, services or uses enabled." },
+          "data_items": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+          "legal_basis": { "type": "string", "enum": ["consent", "legitimate_use"], "description": "Act s.4(1)." },
+          "clause": {
+            "type": "string",
+            "enum": ["7(a)", "7(b)", "7(c)", "7(d)", "7(e)", "7(f)", "7(g)", "7(h)", "7(i)"],
+            "description": "Required when legal_basis is legitimate_use. The s.7 clause relied on."
+          },
+          "mandatory": { "type": "boolean", "description": "DEF-2." },
+          "validity": {
+            "type": ["string", "null"],
+            "pattern": "^P[0-9]{1,4}[YMD]$",
+            "description": "DEF-1. ISO 8601 duration in whole years, months or days; null means until withdrawn."
+          },
+          "child_barred": { "type": "boolean", "description": "DEF-4. Defaults to true for category tracking, behavioural_monitoring, targeted_advertising." },
+          "category": {
+            "type": "string",
+            "enum": ["tracking", "behavioural_monitoring", "targeted_advertising"],
+            "description": "Act s.9(3) category. Optional; absent means none."
+          },
+          "continues_after_withdrawal": {
+            "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }],
+            "description": "DEF-3. Reason shown to the person when the law requires processing to continue; null otherwise."
+          },
+          "systems": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" }, "description": "DEF-6." },
+          "needs_reconsent": { "type": "boolean", "default": false, "description": "DEF-8. True on a version whose data, purpose or legal basis changed." },
+          "status": { "type": "string", "enum": ["live", "retired"], "description": "DEF-9." },
+          "expiry_reminder_days": { "type": "integer", "minimum": 0, "maximum": 365, "description": "MAN-4. Overrides policy.expiry_reminder_days." }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "legal_basis": { "const": "legitimate_use" } } },
+            "then": { "required": ["clause"] }
+          }
+        ]
+      }
+    },
+    "notices": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "version", "purposes", "text", "links"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "version": { "type": "integer", "minimum": 1 },
+          "purposes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+          "text": {
+            "type": "object",
+            "description": "DEF-5. Language to template path, relative to the config file: content/notices/<lang>/<template>.md. English is required.",
+            "required": ["en"],
+            "propertyNames": { "$ref": "#/$defs/language" },
+            "additionalProperties": { "$ref": "#/$defs/path" },
+            "minProperties": 1
+          },
+          "privacy_policy": {
+            "type": "object",
+            "description": "Optional. Language to file path; hashed into privacy_policy_hash.",
+            "propertyNames": { "$ref": "#/$defs/language" },
+            "additionalProperties": { "$ref": "#/$defs/path" }
+          },
+          "verification_methods": {
+            "$ref": "#/$defs/text",
+            "description": "CAP-4, R.10. How the fiduciary verifies a parent or guardian, as rendered into {{verification_method}} at publish. Required when the template uses that placeholder."
+          },
+          "links": {
+            "type": "object",
+            "description": "R.3(c). Means to withdraw, exercise rights and complain to the Board.",
+            "required": ["withdraw", "rights", "complain_to_board"],
+            "additionalProperties": false,
+            "properties": {
+              "withdraw": { "type": "string", "format": "uri" },
+              "rights": { "type": "string", "format": "uri" },
+              "complain_to_board": { "type": "string", "format": "uri" },
+              "privacy_policy": { "type": "string", "format": "uri" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+    "path": { "type": "string", "pattern": "^[^\\0]{1,512}$" },
+    "language": {
+      "type": "string",
+      "enum": ["en", "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml", "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur"]
+    },
+    "text": {
+      "type": "object",
+      "description": "Language to string. English is required; a notice may only use languages every purpose and data item it covers also provides.",
+      "required": ["en"],
+      "propertyNames": { "$ref": "#/$defs/language" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 2000 }
+    }
+  }
+}

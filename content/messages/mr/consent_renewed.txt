@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} साठी तुमची संमती {{expiry_date}} पर्यंत नूतनीकृत झाली. व्यवस्थापित करा: {{link}}

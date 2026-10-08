@@ -1,0 +1,131 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: "Image repository to push to, for example ghcr.io/org/consent. Empty builds without pushing."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goos: [linux, darwin]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X main.commit=${{ github.sha }}" -o dist/consent ./cmd/consent
+          tar -C dist -czf "consent_${GITHUB_REF_NAME}_${GOOS}_${GOARCH}.tar.gz" consent
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: consent-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: consent_*.tar.gz
+
+  release:
+    needs: binaries
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: consent-*
+          merge-multiple: true
+      - run: sha256sum consent_*.tar.gz > SHA256SUMS
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: sign checksums
+        run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+      - name: sbom
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: consent_${{ github.ref_name }}_sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" consent_*.tar.gz SHA256SUMS SHA256SUMS.sigstore.json \
+            "consent_${GITHUB_REF_NAME}_sbom.spdx.json" --repo "${GITHUB_REPOSITORY}" --generate-notes
+
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: resolve
+        id: ref
+        env:
+          INPUT_REGISTRY: ${{ inputs.registry || vars.IMAGE_REGISTRY }}
+        run: |
+          echo "registry=${INPUT_REGISTRY}" >> "$GITHUB_OUTPUT"
+          echo "host=${INPUT_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+      - if: steps.ref.outputs.registry != ''
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ steps.ref.outputs.host }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ steps.ref.outputs.registry != '' }}
+          tags: ${{ steps.ref.outputs.registry || 'consent' }}:${{ steps.ref.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.ref.outputs.version }}
+            COMMIT=${{ github.sha }}
+      - if: steps.ref.outputs.registry != ''
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: sign image
+        if: steps.ref.outputs.registry != ''
+        env:
+          IMAGE: ${{ steps.ref.outputs.registry }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}"
+      - name: sbom
+        if: steps.ref.outputs.registry != ''
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          image: ${{ steps.ref.outputs.registry }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          artifact-name: consent-image-sbom.spdx.json
+      - if: steps.ref.outputs.registry != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.ref.outputs.registry }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

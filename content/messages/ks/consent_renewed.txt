@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} خاطرٕ تُہنٛز رضامندی گیہ {{expiry_date}} تام نوٚو۔ انتظام کٔرو: {{link}}

@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}}-এর জন্য আপনার সম্মতি {{expiry_date}} তারিখে শেষ হবে। নবায়ন করুন বা শেষ হতে দিন: {{link}}

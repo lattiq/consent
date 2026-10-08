@@ -1,0 +1,119 @@
+# DPDPA defaults. Loaded when config.policy.defaults is "dpdpa".
+# Every entry names the clause it comes from. The fiduciary may loosen any policy
+# setting in its own config; each change is a published config version (PRD section 2).
+# Sources: DPDP Act 2023 (Act), DPDP Rules 2025 (R), MeitY BRD June 2025 (BRD).
+
+policy:
+  preselect_optional:
+    value: false
+    clause: Act s.6(1); BRD 4.1.1
+    note: Consent is a clear affirmative action. Nothing is pre-ticked.
+  explicit_accept_mandatory:
+    value: true
+    clause: Act s.6(1); BRD 4.1.1
+    note: Mandatory purposes are shown apart and accepted explicitly.
+  old_notice_capture:
+    value: accept_and_flag
+    clause: Act s.5(1), s.6(10)
+    note: A capture against an old notice version whose purpose versions are still in force is recorded and flagged so the person is shown the current notice next time. If a purpose in it has since changed in a way that needs re-consent, the capture is refused under either setting.
+  mapped_systems_only:
+    value: true
+    clause: Act s.6(6), s.8(1); PRD DEF-6
+    note: Only systems mapped to a purpose may check it or receive its changes.
+  reask_after_decline_days:
+    value: 90
+    clause: Act s.6(1) (free consent); BRD 4.1.1
+    note: Systems and operators may not re-ask a declined purpose for 90 days. The person may change their own choice at any time.
+  superseded_grace_days:
+    value: 30
+    clause: Act s.6(1), s.5(1); PRD MAN-3
+    note: After a version that needs re-consent is published, existing consents stay valid for 30 days.
+  expiry_reminder_days:
+    value: 30
+    clause: BRD 4.1.4
+    note: Reminder emitted 30 days before a duration consent expires.
+
+child:
+  clause: Act s.2(f)
+  note: Who is a child is the fiduciary's determination; the product records the child_or_ward flag and requires a guardian actor for a flagged principal.
+  verification:
+    clause: R.10, R.11
+    note: The fiduciary verifies the parent or lawful guardian and records method, place and reference. The product records, it does not verify.
+  barred_categories:
+    clause: Act s.9(3)
+    note: Purposes in these categories default to child_barred true.
+    values: [tracking, behavioural_monitoring, targeted_advertising]
+
+legal_bases:
+  consent:
+    clause: Act s.4(1)(a), s.6
+  legitimate_use:
+    clause: Act s.4(1)(b), s.7
+    note: Checks answer valid without a consent record. The clause relied on, 7(a) to 7(i), is recorded on the purpose.
+
+languages:
+  clause: Act s.5(3), s.6(3); Eighth Schedule to the Constitution
+  note: English plus the 22 Eighth Schedule languages. ISO 639 codes.
+  codes:
+    en: English
+    as: Assamese
+    bn: Bengali
+    brx: Bodo
+    doi: Dogri
+    gu: Gujarati
+    hi: Hindi
+    kn: Kannada
+    ks: Kashmiri
+    kok: Konkani
+    mai: Maithili
+    ml: Malayalam
+    mni: Manipuri
+    mr: Marathi
+    ne: Nepali
+    or: Odia
+    pa: Punjabi
+    sa: Sanskrit
+    sat: Santali
+    sd: Sindhi
+    ta: Tamil
+    te: Telugu
+    ur: Urdu
+
+channels:
+  clause: PRD CAP-6
+  values: [app, web, branch, call_centre, whatsapp, sms, ivr, cookie]
+
+# Checks every rendered notice must pass in every language before a config version publishes.
+# `check` names the validator in internal/config; the clause is what it enforces.
+notice_checks:
+  - id: standalone
+    clause: R.3(a)
+    check: notice_is_whole_document
+    note: The notice file is the whole notice. Placeholders resolve; no include of other documents.
+  - id: data_items_itemised
+    clause: R.3(b)(i); Act s.5(1)(i)
+    check: every_data_item_label_present
+    note: The label of every data item of every covered purpose appears in the rendered text.
+  - id: purposes_described
+    clause: R.3(b)(ii); Act s.5(1)(i)
+    check: every_purpose_description_present
+    note: The description of every covered purpose appears in the rendered text.
+  - id: contact
+    clause: Act s.6(3)
+    check: fiduciary_contact_present
+  - id: withdraw_link
+    clause: R.3(c)(i); Act s.5(1)(ii), s.6(4)
+    check: link_present
+    link: withdraw
+  - id: rights_link
+    clause: R.3(c)(ii); Act s.5(1)(ii), s.13
+    check: link_present
+    link: rights
+  - id: board_link
+    clause: R.3(c)(iii); Act s.5(1)(iii)
+    check: link_present
+    link: complain_to_board
+  - id: mandatory_apart
+    clause: Act s.6(1); BRD 4.1.1
+    check: mandatory_and_optional_distinguishable
+    note: Every purpose block renders the mandatory label from content/labels.yaml, so the reader sees which purposes the service needs.

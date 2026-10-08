@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="api-base" content="/v1">
+<title>Consent console</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<header>
+  <h1>Consent console</h1>
+  <nav class="main" aria-label="Screens">
+    <a href="#/overview">Overview</a><a href="#/systems">Systems</a><a href="#/consents">Consents</a><a href="#/person">Person</a><a href="#/config">Config</a>
+  </nav>
+  <form id="token-form" class="token">
+    <label>Staff token <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+    <button type="submit">Use</button><button type="button" id="token-clear">Clear</button>
+    <span id="token-state" class="meta"></span>
+  </form>
+</header>
+<p id="status" class="sr" role="status"></p>
+<main id="view" tabindex="-1"><noscript>This console needs JavaScript.</noscript></main>
+</body>
+</html>

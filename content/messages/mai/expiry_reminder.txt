@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} लेल अहाँक सहमति {{expiry_date}} केँ समाप्त होएत। नवीकरण करू वा समाप्त होमए दिअ: {{link}}

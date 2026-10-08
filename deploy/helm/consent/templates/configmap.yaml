@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "consent.fullname" . }}-config
+  labels:
+    {{- include "consent.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- .Values.config.file | nindent 4 }}
+  {{- range $path, $content := .Values.config.files }}
+  {{ $path | replace "/" "__" | quote }}: |
+    {{- $content | nindent 4 }}
+  {{- end }}

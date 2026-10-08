@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} ਲਈ ਤੁਹਾਡੀ ਸਹਿਮਤੀ {{expiry_date}} ਤੱਕ ਨਵੀਂ ਕੀਤੀ ਗਈ। ਪ੍ਰਬੰਧ ਕਰੋ: {{link}}

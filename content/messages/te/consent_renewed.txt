@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} కోసం మీ సమ్మతి {{expiry_date}} వరకు పునరుద్ధరించబడింది. నిర్వహించండి: {{link}}

@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} ᱞᱟᱹᱜᱤᱫ ᱟᱢᱟᱜ ᱥᱚᱢᱚᱛ {{expiry_date}} ᱛᱮ ᱯᱩᱨᱟᱹ ᱦᱩᱭᱟᱜ ᱠᱟᱱᱟ। ᱱᱟᱶᱟ ᱢᱮ ᱥᱮ ᱯᱩᱨᱟᱹ ᱛᱟᱦᱮᱸ ᱢᱮ: {{link}}

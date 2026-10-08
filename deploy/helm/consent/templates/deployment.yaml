@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "consent.fullname" . }}
+  labels:
+    {{- include "consent.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "consent.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "consent.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      securityContext:
+        {{- include "consent.podSecurity" . | nindent 8 }}
+      containers:
+        - name: consent
+          image: {{ include "consent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --addr=:8080
+            - --metrics-addr=:{{ .Values.adminPort }}
+            - --config=/etc/consent/config.yaml
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            {{- include "consent.env" . | nindent 12 }}
+            - name: CONSENT_SIGNING_KEY_FILE
+              value: /run/secrets/consent/{{ .Values.signingKey.key }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: admin, containerPort: {{ .Values.adminPort }}}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            {{- include "consent.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/consent, readOnly: true}
+            - {name: signing-key, mountPath: /run/secrets/consent, readOnly: true}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "consent.fullname" . }}-config
+            items:
+              - {key: config.yaml, path: config.yaml}
+              {{- range $path, $_ := .Values.config.files }}
+              - key: {{ $path | replace "/" "__" | quote }}
+                path: {{ $path | quote }}
+              {{- end }}
+        - name: signing-key
+          secret:
+            secretName: {{ .Values.signingKey.existingSecret }}
+            defaultMode: 0440
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

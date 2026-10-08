@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} लेल अहाँक सहमति {{expiry_date}} धरि नवीकृत भेल। प्रबंधित करू: {{link}}

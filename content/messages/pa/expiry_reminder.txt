@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} ਲਈ ਤੁਹਾਡੀ ਸਹਿਮਤੀ {{expiry_date}} ਨੂੰ ਖ਼ਤਮ ਹੋਵੇਗੀ। ਨਵੀਂ ਕਰੋ ਜਾਂ ਖ਼ਤਮ ਹੋਣ ਦਿਓ: {{link}}

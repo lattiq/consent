@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} خاطرٕ تُہنٛز رضامندی گژھِ {{expiry_date}} ختم۔ نوٚو کٔرو یا ختم گژھنۍ دِو: {{link}}

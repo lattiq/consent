@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}}-এর জন্য আপনার সম্মতি {{expiry_date}} পর্যন্ত নবায়ন হয়েছে। পরিচালনা করুন: {{link}}

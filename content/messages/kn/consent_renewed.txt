@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} ಗಾಗಿ ನಿಮ್ಮ ಒಪ್ಪಿಗೆ {{expiry_date}} ವರೆಗೆ ನವೀಕರಿಸಲಾಯಿತು. ನಿರ್ವಹಿಸಿ: {{link}}

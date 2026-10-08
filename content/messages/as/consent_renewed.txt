@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}}ৰ বাবে আপোনাৰ সন্মতি {{expiry_date}} লৈ নবীকৰণ হ'ল। পৰিচালনা কৰক: {{link}}

@@ -1,0 +1,15 @@
+consent {{ .Release.Name }} installed in {{ .Release.Namespace }}.
+{{- $secret := lookup "v1" "Secret" .Release.Namespace .Values.database.existingSecret }}
+{{- if and $secret $secret.data (hasKey $secret.data .Values.database.key) }}
+{{- if contains "sslmode=disable" (index $secret.data .Values.database.key | b64dec) }}
+
+WARNING: the database URL in Secret {{ .Values.database.existingSecret }} has sslmode=disable.
+Traffic to Postgres is not encrypted. Use sslmode=verify-full for anything but local testing.
+{{- end }}
+{{- end }}
+
+Before real data, work through the production checklist in docs/guides/operate.md:
+TLS to Postgres, an encrypted and backed-up database, TLS at the gateway, and a private metrics port.
+
+Check the rollout:
+  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "consent.fullname" . }}

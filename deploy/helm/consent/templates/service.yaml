@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "consent.fullname" . }}
+  labels:
+    {{- include "consent.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "consent.selectorLabels" . | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .Values.service.port }}, targetPort: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "consent.fullname" . }}-admin
+  labels:
+    {{- include "consent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: admin
+spec:
+  clusterIP: None
+  selector:
+    {{- include "consent.selectorLabels" . | nindent 4 }}
+  ports:
+    - {name: admin, port: {{ .Values.adminPort }}, targetPort: admin}

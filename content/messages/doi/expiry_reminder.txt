@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} लेई तुंदी सहमति {{expiry_date}} गी खत्म होग। नमीं करो जां खत्म होने दिओ: {{link}}

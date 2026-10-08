@@ -1,0 +1,1 @@
+{{fiduciary_name}}: your choice for {{purpose_name}} was changed. Review it or withdraw: {{link}}

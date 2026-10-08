@@ -1,0 +1,336 @@
+{
+  "schema": "consent-evidence/1",
+  "exported_at": "2026-10-08T10:03:00+05:30",
+  "fiduciary": {
+    "id": "acme-lending",
+    "name": "Acme Lending Pvt Ltd"
+  },
+  "principal": "CUST-0042871",
+  "chain": {
+    "n": 6,
+    "head": "sha256:c77735bec5273351e559743fc4f361ca86b98528fd33a12520403772faf60db8"
+  },
+  "config_versions": [
+    {
+      "version": 1,
+      "hash": "sha256:a65bfe128534be5d2671b891e0c7c28770aee7476a3350243887768e972a09e3",
+      "published_at": "2026-10-08T10:00:00+05:30",
+      "purposes": {
+        "account-servicing": {
+          "id": "account-servicing",
+          "version": 1,
+          "label": {
+            "en": "Account servicing",
+            "hi": "खाता सेवा"
+          },
+          "description": {
+            "en": "Send statements, repayment reminders and service messages to your mobile number.",
+            "hi": "आपके मोबाइल नंबर पर स्टेटमेंट, पुनर्भुगतान अनुस्मारक और सेवा संदेश भेजना।"
+          },
+          "data_items": [
+            "mobile"
+          ],
+          "legal_basis": "legitimate_use",
+          "clause": "7(a)",
+          "mandatory": true,
+          "validity": null,
+          "child_barred": false,
+          "systems": [
+            "mobile-app",
+            "los",
+            "sms-campaigns"
+          ],
+          "needs_reconsent": false,
+          "retired": false
+        },
+        "loan-offers-sms": {
+          "id": "loan-offers-sms",
+          "version": 3,
+          "label": {
+            "en": "Loan offers by SMS",
+            "hi": "SMS पर ऋण ऑफ़र"
+          },
+          "description": {
+            "en": "Send pre-approved loan offers by SMS, chosen using your credit bureau score.",
+            "hi": "आपके क्रेडिट ब्यूरो स्कोर के आधार पर चुने गए पूर्व-स्वीकृत ऋण ऑफ़र SMS से भेजना।"
+          },
+          "data_items": [
+            "mobile",
+            "credit_bureau_score"
+          ],
+          "legal_basis": "consent",
+          "mandatory": false,
+          "validity": "P365D",
+          "child_barred": true,
+          "category": "targeted_advertising",
+          "systems": [
+            "sms-campaigns"
+          ],
+          "needs_reconsent": true,
+          "retired": false,
+          "expiry_reminder_days": 30
+        },
+        "loan-underwriting": {
+          "id": "loan-underwriting",
+          "version": 1,
+          "label": {
+            "en": "Loan underwriting",
+            "hi": "ऋण अंडरराइटिंग"
+          },
+          "description": {
+            "en": "Assess your loan application using your PAN, bank statement and credit bureau score.",
+            "hi": "आपके पैन, बैंक स्टेटमेंट और क्रेडिट ब्यूरो स्कोर से आपके ऋण आवेदन का मूल्यांकन करना।"
+          },
+          "data_items": [
+            "pan",
+            "bank_statement",
+            "credit_bureau_score"
+          ],
+          "legal_basis": "consent",
+          "mandatory": true,
+          "validity": null,
+          "child_barred": true,
+          "continues_after_withdrawal": {
+            "en": "Records of a sanctioned loan are kept as required by RBI directions.",
+            "hi": "स्वीकृत ऋण के रिकॉर्ड RBI निर्देशों के अनुसार रखे जाते हैं।"
+          },
+          "systems": [
+            "mobile-app",
+            "los"
+          ],
+          "needs_reconsent": false,
+          "retired": false
+        },
+        "partner-cross-sell": {
+          "id": "partner-cross-sell",
+          "version": 1,
+          "label": {
+            "en": "Partner offers",
+            "hi": "पार्टनर ऑफ़र"
+          },
+          "description": {
+            "en": "Share your mobile number with our insurance partners so they can send you offers.",
+            "hi": "हमारे बीमा पार्टनरों को आपका मोबाइल नंबर देना ताकि वे आपको ऑफ़र भेज सकें।"
+          },
+          "data_items": [
+            "mobile"
+          ],
+          "legal_basis": "consent",
+          "mandatory": false,
+          "validity": "P180D",
+          "child_barred": true,
+          "category": "targeted_advertising",
+          "systems": [
+            "partner-gateway"
+          ],
+          "needs_reconsent": false,
+          "retired": false
+        }
+      },
+      "policy": {
+        "preselect_optional": false,
+        "explicit_accept_mandatory": true,
+        "old_notice_capture": "accept_and_flag",
+        "mapped_systems_only": true,
+        "reask_after_decline_days": 90,
+        "superseded_grace_days": 30,
+        "expiry_reminder_days": 30
+      }
+    }
+  ],
+  "notices": [
+    {
+      "id": "onboarding",
+      "version": 5,
+      "language": "en",
+      "hash": "sha256:d55694c4899e69a847ef3eb9dc2f7c8a6dd18397977f5bd5581021b927c12b6b",
+      "purposes": {
+        "account-servicing": 1,
+        "loan-offers-sms": 3,
+        "loan-underwriting": 1,
+        "partner-cross-sell": 1
+      },
+      "text": "# How Acme Lending Pvt Ltd uses your personal data\n\nAcme Lending Pvt Ltd asks your permission to use your personal data for the purposes below. You can accept or decline each purpose on its own. Purposes marked as needed for the service are required for your loan; the others are optional.\n\n## What we ask\n\n### Loan underwriting\n\n- **What it is for:** Assess your loan application using your PAN, bank statement and credit bureau score.\n- **Data used:** PAN, Bank statement, Credit bureau score\n- **Needed for the service:** Yes\n- **Valid for:** Until you withdraw\n\n### Account servicing\n\n- **What it is for:** Send statements, repayment reminders and service messages to your mobile number.\n- **Data used:** Mobile number\n- **Needed for the service:** Yes\n- **Valid for:** Until you withdraw\n\n### Loan offers by SMS\n\n- **What it is for:** Send pre-approved loan offers by SMS, chosen using your credit bureau score.\n- **Data used:** Mobile number, Credit bureau score\n- **Needed for the service:** No, optional\n- **Valid for:** 365 days\n\n### Partner offers\n\n- **What it is for:** Share your mobile number with our insurance partners so they can send you offers.\n- **Data used:** Mobile number\n- **Needed for the service:** No, optional\n- **Valid for:** 180 days\n\n\n## Your choices and rights\n\n- Withdraw consent at any time. It is as easy as giving it: https://acme-lending.example/consent\n- Withdrawing does not undo past use of your data, and you may lose a service that depends on it.\n- Ask to see, correct, update or erase your data, name a nominee, or raise a grievance: https://acme-lending.example/privacy/rights\n- Questions about your data: Data Protection Officer, dpo@acme-lending.example\n- If we do not resolve your complaint, you can complain to the Data Protection Board of India: https://dpb.gov.in/complaint\n\n*Notice version 5*\n"
+    }
+  ],
+  "events": [
+    {
+      "id": "01a119c6-7940-73f6-993d-3f952f7972c9",
+      "type": "given",
+      "at": "2026-10-08T10:00:00+05:30",
+      "principal": "CUST-0042871",
+      "n": 1,
+      "prev": null,
+      "config_version": 1,
+      "system": "mobile-app",
+      "purpose": "loan-offers-sms",
+      "purpose_version": 3,
+      "choice": "accept",
+      "notice": {
+        "id": "onboarding",
+        "version": 5,
+        "language": "en",
+        "hash": "sha256:d55694c4899e69a847ef3eb9dc2f7c8a6dd18397977f5bd5581021b927c12b6b"
+      },
+      "channel": "app",
+      "method": "screen",
+      "actor": {
+        "type": "principal"
+      },
+      "child_or_ward": false,
+      "preselected": false,
+      "stale_notice": false
+    },
+    {
+      "id": "01a119c6-7940-73f7-8834-d2cfcf5779ca",
+      "type": "message",
+      "at": "2026-10-08T10:00:00+05:30",
+      "principal": "CUST-0042871",
+      "n": 2,
+      "prev": "sha256:fc0ee8a91bf3c2ba4693eb3ff668335999c270aa1935754f14c041f130013efc",
+      "config_version": 1,
+      "system": "mobile-app",
+      "purpose": "loan-offers-sms",
+      "template": "consent_given",
+      "language": "en",
+      "to_system": "notifier",
+      "event": "01a119c6-7940-73f6-993d-3f952f7972c9",
+      "text": "Acme Lending Pvt Ltd: we recorded your consent for Loan offers by SMS. View or withdraw anytime: https://acme-lending.example/consent"
+    },
+    {
+      "id": "01a119c7-63a0-7269-8aae-1e9071773da9",
+      "type": "withdrawn",
+      "at": "2026-10-08T10:01:00+05:30",
+      "principal": "CUST-0042871",
+      "n": 3,
+      "prev": "sha256:0eb87c29059c532fa4f9849bde8154c65fe94fa745e2a25f832067b174410b28",
+      "config_version": 1,
+      "system": "mobile-app",
+      "purpose": "loan-offers-sms",
+      "purpose_version": 3,
+      "choice": "decline",
+      "notice": {
+        "id": "onboarding",
+        "version": 5,
+        "language": "en",
+        "hash": "sha256:d55694c4899e69a847ef3eb9dc2f7c8a6dd18397977f5bd5581021b927c12b6b"
+      },
+      "channel": "app",
+      "method": "screen",
+      "actor": {
+        "type": "principal"
+      },
+      "child_or_ward": false,
+      "preselected": false,
+      "stale_notice": false
+    },
+    {
+      "id": "01a119c7-63a0-726a-82e7-098b5b6c1e52",
+      "type": "message",
+      "at": "2026-10-08T10:01:00+05:30",
+      "principal": "CUST-0042871",
+      "n": 4,
+      "prev": "sha256:f1bd846ffd0d28710ba037eab43224c850bd98f622377edd3f3693211aeb373a",
+      "config_version": 1,
+      "system": "mobile-app",
+      "purpose": "loan-offers-sms",
+      "template": "withdrawal_effective",
+      "language": "en",
+      "to_system": "notifier",
+      "event": "01a119c7-63a0-7269-8aae-1e9071773da9",
+      "text": "Acme Lending Pvt Ltd: your consent for Loan offers by SMS is withdrawn. We stop using your data for it unless law requires. Details: https://acme-lending.example/consent"
+    },
+    {
+      "id": "01a119c8-4e00-7053-b543-6aeca5f3aec3",
+      "type": "given",
+      "at": "2026-10-08T10:02:00+05:30",
+      "principal": "CUST-0042871",
+      "n": 5,
+      "prev": "sha256:e48dd7154db7b581ee505af3f29da3a86ba44ad9f05c49f6ccce4bd5685e2b8e",
+      "config_version": 1,
+      "system": "mobile-app",
+      "purpose": "loan-offers-sms",
+      "purpose_version": 3,
+      "choice": "accept",
+      "notice": {
+        "id": "onboarding",
+        "version": 5,
+        "language": "en",
+        "hash": "sha256:d55694c4899e69a847ef3eb9dc2f7c8a6dd18397977f5bd5581021b927c12b6b"
+      },
+      "channel": "app",
+      "method": "screen",
+      "actor": {
+        "type": "principal"
+      },
+      "child_or_ward": false,
+      "preselected": false,
+      "stale_notice": false
+    },
+    {
+      "id": "01a119c8-4e00-7054-8e46-d00cf71b0848",
+      "type": "message",
+      "at": "2026-10-08T10:02:00+05:30",
+      "principal": "CUST-0042871",
+      "n": 6,
+      "prev": "sha256:827b8721dcf36640c5ed31ae530a3a7e54da19bc88ede7b2752e808a3a501bc7",
+      "config_version": 1,
+      "system": "mobile-app",
+      "purpose": "loan-offers-sms",
+      "template": "consent_given",
+      "language": "en",
+      "to_system": "notifier",
+      "event": "01a119c8-4e00-7053-b543-6aeca5f3aec3",
+      "text": "Acme Lending Pvt Ltd: we recorded your consent for Loan offers by SMS. View or withdraw anytime: https://acme-lending.example/consent"
+    }
+  ],
+  "artefact": {
+    "schema": "consent-artefact/1",
+    "fiduciary": {
+      "id": "acme-lending",
+      "name": "Acme Lending Pvt Ltd"
+    },
+    "principal": "CUST-0042871",
+    "child_or_ward": false,
+    "as_of": "2026-10-08T10:03:00+05:30",
+    "chain": {
+      "n": 6,
+      "head": "sha256:c77735bec5273351e559743fc4f361ca86b98528fd33a12520403772faf60db8"
+    },
+    "config_version": 1,
+    "purposes": {
+      "account-servicing": {
+        "label": "Account servicing",
+        "state": "active",
+        "valid": true,
+        "basis": "legitimate_use",
+        "legal_basis": "legitimate_use",
+        "clause": "7(a)",
+        "stale_notice": false,
+        "notice_pending": false
+      },
+      "loan-offers-sms": {
+        "label": "Loan offers by SMS",
+        "state": "active",
+        "valid": true,
+        "basis": "consent",
+        "until": "2027-10-08T10:02:00+05:30",
+        "legal_basis": "consent",
+        "purpose_version": 3,
+        "notice": {
+          "id": "onboarding",
+          "version": 5,
+          "language": "en",
+          "hash": "sha256:d55694c4899e69a847ef3eb9dc2f7c8a6dd18397977f5bd5581021b927c12b6b"
+        },
+        "since": "2026-10-08T10:02:00+05:30",
+        "expires": "2027-10-08T10:02:00+05:30",
+        "channel": "app",
+        "stale_notice": false,
+        "notice_pending": false
+      }
+    },
+    "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6ImUwZjEwODI0OGQ2ZjQwNGQiLCJiNjQiOmZhbHNlLCJjcml0IjpbImI2NCJdfQ..xDqfuXolxv5zIVJSOgwQZrZqgJXHQQFtf58snwt7jETLdpF_jFJ8jsWBzZFNU5sOJdcHn9tgy0_G_qO1JlcvAw"
+  },
+  "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6ImUwZjEwODI0OGQ2ZjQwNGQiLCJiNjQiOmZhbHNlLCJjcml0IjpbImI2NCJdfQ..AcrUIFk2Kh5xAsOMRb2JzguSmCVfqapL_W1xOseNS0sOoB1Ilk1jt3LVymFfTt3Y-MpJS4h6xfCvt933jgEmBQ"
+}

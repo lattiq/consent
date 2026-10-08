@@ -1,0 +1,64 @@
+# For local use and evaluation only. It sets sslmode=disable and a default database password.
+# For production, use TLS to Postgres (sslmode=verify-full) and see the production checklist in
+# docs/guides/operate.md. See deploy/README.md.
+name: consent
+
+x-consent: &consent
+  image: ${CONSENT_IMAGE:-consent:dev}
+  build:
+    context: ../..
+  environment:
+    CONSENT_DB_URL: postgres://consent:${POSTGRES_PASSWORD:-consent}@postgres:5432/consent?sslmode=disable
+    CONSENT_SIGNING_KEY_FILE: /run/secrets/signing_key
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: consent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-consent}
+      POSTGRES_DB: consent
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U consent -d consent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    <<: *consent
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  consent:
+    <<: *consent
+    command: ["serve", "--addr", ":8080", "--metrics-addr", ":9090", "--config", "/etc/consent/config.yaml"]
+    deploy:
+      replicas: 2
+    ports:
+      - "8080-8081:8080"
+    secrets:
+      - signing_key
+    volumes:
+      - ${CONSENT_CONFIG_DIR:-../../examples/lending}:/etc/consent:ro
+    healthcheck:
+      test: ["CMD", "consent", "healthcheck"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+    restart: on-failure
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+secrets:
+  signing_key:
+    file: ./secrets/signing.key
+
+volumes:
+  pgdata:

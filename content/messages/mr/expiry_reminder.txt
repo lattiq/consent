@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}} साठी तुमची संमती {{expiry_date}} रोजी संपेल. नूतनीकरण करा किंवा संपू द्या: {{link}}

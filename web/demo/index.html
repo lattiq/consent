@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consent notice demo</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 46rem; padding: 1rem; background: #f6f7f9; color: #1b1f24; }
+  @media (prefers-color-scheme: dark) { body { background: #0c0f13; color: #e6e9ec; } a { color: #6cb2f5; } }
+  footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #8884; }
+</style>
+</head>
+<body>
+<h1>Acme Lending: consent</h1>
+<p>Demo principal: <code id="who"></code>. Try <a href="?principal=CHILD-0001">CHILD-0001</a> to see a guardian refusal.</p>
+<consent-notice id="n" notice-url="/proxy/notices/onboarding" capture-url="/proxy/captures" channel="web"></consent-notice>
+<p id="out" role="status"></p>
+<footer><a href="/manage.html">Manage consent</a> | <a href="/demo/banner.html">Cookie banner demo</a></footer>
+<script type="module">
+  import '/consent-notice.js';
+  const principal = new URLSearchParams(location.search).get('principal') || 'CUST-0099001';
+  const n = document.getElementById('n');
+  n.setAttribute('principal', principal);
+  document.getElementById('who').textContent = principal;
+  n.addEventListener('consent-captured', (e) => { document.getElementById('out').textContent = `consent-captured: ${e.detail.response.events.length} event(s) recorded`; });
+  n.addEventListener('consent-error', (e) => { document.getElementById('out').textContent = `consent-error: ${e.detail.kind} ${e.detail.status ?? ''}`; });
+</script>
+</body>
+</html>

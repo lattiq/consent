@@ -1,0 +1,1 @@
+{{fiduciary_name}}: {{purpose_name}}नि गोख्रै नोंथांनि सहमति {{expiry_date}} सुंदे नवीकरण जादों। बेवस्था खालाम: {{link}}
