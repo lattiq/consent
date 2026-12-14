@@ -1,6 +1,6 @@
 {
   "name": "@lattiq/consent",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Client and offline evidence verifier for the Consent Lifecycle Manager",
   "license": "MIT",
   "type": "module",

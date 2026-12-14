@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Consent Lifecycle Manager
-  version: "1.0"
+  version: "0.1.0"
   description: |
     Headless consent system for data fiduciaries under the DPDP Act, 2023.
     One install serves one fiduciary. Principals are opaque strings the fiduciary assigns; the system holds

@@ -2,7 +2,7 @@
 
 JDK 17 or later, no dependencies (`java.net.http`, built-in Ed25519).
 
-Maven coordinates `com.lattiq:consent-sdk:1.0.0` (`pom.xml` has no dependencies), or copy
+Maven coordinates `com.lattiq:consent-sdk:0.1.0` (`pom.xml` has no dependencies), or copy
 `src/main/java/com/lattiq/consent` into your build.
 
 ## Quickstart

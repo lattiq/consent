@@ -19,7 +19,7 @@ import (
 )
 
 // Version is the SDK version, sent in the User-Agent.
-const Version = "1.0.0"
+const Version = "0.1.0"
 
 // Client calls one Consent Lifecycle Manager server. It is safe for concurrent use.
 type Client struct {

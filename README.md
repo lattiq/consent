@@ -245,4 +245,4 @@ pg_ctl -D ./pgdata stop
 
 ## Status
 
-Pre-1.0. The API in `api/openapi.yaml` is frozen for 1.0. CI builds the Docker image; the Compose file itself is not exercised in CI.
+Version 0.1.0, an early release. Until 1.0, the API in `api/openapi.yaml`, the database schema and the evidence format may change between minor versions. Every breaking change is listed in [CHANGELOG.md](CHANGELOG.md) with what to do about it. CI builds the Docker image; the Compose file itself is not exercised in CI.

@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.lattiq</groupId>
   <artifactId>consent-sdk</artifactId>
-  <version>1.0.0</version>
+  <version>0.1.0</version>
   <name>Consent Lifecycle Manager Java SDK</name>
   <description>Client and offline evidence verifier for the Consent Lifecycle Manager</description>
   <url>https://github.com/lattiq/consent</url>

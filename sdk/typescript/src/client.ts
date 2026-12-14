@@ -50,7 +50,7 @@ export interface FollowOptions {
   signal?: AbortSignal;
 }
 
-const USER_AGENT = 'lattiq-consent-ts/1.0.0';
+const USER_AGENT = 'lattiq-consent-ts/0.1.0';
 
 /** The longest `Retry-After` the client sleeps through. */
 const MAX_RETRY_WAIT_MS = 30_000;

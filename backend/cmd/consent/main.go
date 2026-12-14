@@ -14,7 +14,7 @@ import (
 )
 
 // version and commit are set at build time:
-// -ldflags "-X main.version=1.0.0 -X main.commit=abc1234".
+// -ldflags "-X main.version=v0.1.0 -X main.commit=abc1234".
 var (
 	version = "dev"
 	commit  = "unknown"
