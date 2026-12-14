@@ -80,8 +80,8 @@ One process runs the API and, if it holds the leader lock, the jobs. There is no
 | Server (`consent serve`) | HTTP API, engine, auth, metrics | N identical instances behind a load balancer | In-memory config and API-key caches only. No consent state. |
 | Jobs | Sequencer, expiry, grace, reminders, digest, stats, purge, partitions | Inside the instance that holds the leader lock | Nothing; state is in Postgres |
 | CLI (`consent`) | Config validate and publish, evidence export and verify, checks verify, key management, migrate | An operator machine or a CI job | Nothing. Key commands need database access. |
-| Web components (`web/`) | `consent-notice`, `consent-manage`, `consent-banner` custom elements | The fiduciary's own pages in a browser | No token, no key. They talk to the fiduciary's backend. |
-| Console (`console/`) | Staff screens: stats, systems, listings, artefacts, evidence | A static site in a staff browser | A staff token in `sessionStorage` for the tab |
+| Web components (`frontend/web/`) | `consent-notice`, `consent-manage`, `consent-banner` custom elements | The fiduciary's own pages in a browser | No token, no key. They talk to the fiduciary's backend. |
+| Console (`frontend/console/`) | Staff screens: stats, systems, listings, artefacts, evidence | A static site in a staff browser | A staff token in `sessionStorage` for the tab |
 | SDKs (`sdk/`) | Go, Python, TypeScript and Java clients, and offline evidence verification | Inside the fiduciary's backends and downstream systems | An API key supplied by the caller |
 | Postgres 16+ | System of record | Managed or self-run, one primary, optional replica | All durable state |
 
@@ -452,7 +452,7 @@ The cursor is transparent on purpose: systems persist it. Each entry has `ack_re
 
 ## 9. Config lifecycle
 
-Source: a YAML or JSON file the fiduciary owns, validated by `schema/config.schema.json` and the Go validator, plus notice files under `content/notices/<lang>/<template>.md`. `consent config validate <file>` runs offline. `consent config publish <file>` renders every notice and message in every language, builds the bundle, and `POST /v1/config/versions` with `previous_version` set for optimistic concurrency. The server re-validates, assigns `version = previous_version + 1`, stores the bundle, appends `config_published` on chain `''`, commits, and `NOTIFY config` so every instance reloads [DEF-7, STO-5, Change]. A bundle whose hash equals the version in force is not published: the server returns that version with 200 instead of 201, which also makes a retried publish safe.
+Source: a YAML or JSON file the fiduciary owns, validated by `backend/schema/config.schema.json` and the Go validator, plus notice files under `backend/content/notices/<lang>/<template>.md`. `consent config validate <file>` runs offline. `consent config publish <file>` renders every notice and message in every language, builds the bundle, and `POST /v1/config/versions` with `previous_version` set for optimistic concurrency. The server re-validates, assigns `version = previous_version + 1`, stores the bundle, appends `config_published` on chain `''`, commits, and `NOTIFY config` so every instance reloads [DEF-7, STO-5, Change]. A bundle whose hash equals the version in force is not published: the server returns that version with 200 instead of 201, which also makes a retried publish safe.
 
 Bundle = `{config, notices: {<id>: {<version>: {<lang>: {text, hash, privacy_policy_hash?}}}}, messages: {<lang>: {<template>: {<purpose>: text}}}}`. `hash = sha256(JCS(bundle))`. Versions are immutable: the bundle is stored once and never updated. Clients read a version with `GET /v1/config/versions/{version}`; `current` is an alias for the version in force.
 
@@ -465,7 +465,7 @@ Declared versions. `purposes[].version` and `notices[].version` are written by t
 - a purpose referenced by a notice is live; mapped systems exist; data items exist; languages are from the 23 allowed; validity is `PnY`, `PnM`, `PnD` or null;
 - a notice whose template uses `{{verification_method}}` declares `verification_methods` in every language it provides;
 - a consent-basis purpose covered by no notice requires `fiduciary.rights_link`, which its messages link to (§14);
-- notice checks from `defaults/dpdpa.yaml` pass per language (§10).
+- notice checks from `backend/defaults/dpdpa.yaml` pass per language (§10).
 
 Each notice version therefore pins its purposes at fixed versions. A capture against notice `(id, version)` stamps those purpose versions on the events; that is what the person read.
 
@@ -473,18 +473,18 @@ The in-memory config holds every published version (bundles are kilobytes; a fid
 
 ## 10. Notice rendering and hashing
 
-Templates are the files under `content/notices/<lang>/<template>.md` and `content/messages/<lang>/<template>.txt`. They use a fixed Mustache subset: `{{name}}` variables and one repeated section, `{{#purposes}} ... {{/purposes}}`, rendered once per purpose in notice order. No other sections, no inverted sections, no partials, no escaping. Variable names are snake_case and identical in every language (`content/check.py` enforces this). Templates exist only on the author's machine: the server holds rendered texts and hashes from the bundle and never reads a template [ADR-0006].
+Templates are the files under `backend/content/notices/<lang>/<template>.md` and `backend/content/messages/<lang>/<template>.txt`. They use a fixed Mustache subset: `{{name}}` variables and one repeated section, `{{#purposes}} ... {{/purposes}}`, rendered once per purpose in notice order. No other sections, no inverted sections, no partials, no escaping. Variable names are snake_case and identical in every language (`backend/content/check.py` enforces this). Templates exist only on the author's machine: the server holds rendered texts and hashes from the bundle and never reads a template [ADR-0006].
 
 Two kinds of placeholder:
 
 | Kind | Placeholders | Resolved |
 | --- | --- | --- |
-| Publish-time | `fiduciary_name`, `contact_name`, `contact_email`, `notice_version`, `withdraw_link`, `rights_link`, `board_link`, `verification_method` (from `notices[].verification_methods` in the notice's language); inside `{{#purposes}}`: `purpose_name`, `purpose_description`, `data_items` (labels joined by `, `), `mandatory`, `validity` | by `consent config publish`, from config and `content/labels.yaml`; the result is hashed |
+| Publish-time | `fiduciary_name`, `contact_name`, `contact_email`, `notice_version`, `withdraw_link`, `rights_link`, `board_link`, `verification_method` (from `notices[].verification_methods` in the notice's language); inside `{{#purposes}}`: `purpose_name`, `purpose_description`, `data_items` (labels joined by `, `), `mandatory`, `validity` | by `consent config publish`, from config and `backend/content/labels.yaml`; the result is hashed |
 | Display-time | `child_name`, `original_consent_date` | by the fiduciary's screen, after fetching the published text; they stay verbatim in the published, hashed text |
 
 `original_consent_date` is provable: the verifier fills it from `import.original_at` of the `imported` events on the same chain when it prints a notice, so the text shown to a person can be reconstructed from evidence alone. `child_name` is not in evidence; the fiduciary holds it. `verification_method` was display-time in the first draft and is now publish-time because a verification method stated by the screen cannot be proved afterwards, while one declared in config is in the hashed text [CAP-4].
 
-`mandatory` and `validity` need words in each language ("Yes", "No, optional", "Until you withdraw", "365 days"). Those live in `content/labels.yaml`, keyed by language: `mandatory`, `optional`, `until_withdrawn`, `days`, `months`, `years` (the last three with `{{n}}`). A placeholder that is neither publish-time nor display-time fails validation; so does a display-time placeholder in a message.
+`mandatory` and `validity` need words in each language ("Yes", "No, optional", "Until you withdraw", "365 days"). Those live in `backend/content/labels.yaml`, keyed by language: `mandatory`, `optional`, `until_withdrawn`, `days`, `months`, `years` (the last three with `{{n}}`). A placeholder that is neither publish-time nor display-time fails validation; so does a display-time placeholder in a message.
 
 Rendered text is normalised before hashing:
 
@@ -497,7 +497,7 @@ Rendered text is normalised before hashing:
 
 The same response carries what a screen needs to draw itself, so it needs no attributes for them: `languages` (every language this notice version is published in), `policy: {preselect_optional, explicit_accept_mandatory}` (the policy in force now, so a screen pre-selects nothing it may not), and per purpose `legal_basis` next to `mandatory`, `label`, `description` and `data_items`, so a screen collects a choice only for `consent` purposes. The web components use these values and let their attributes override them.
 
-Notice checks (R.3, from `defaults/dpdpa.yaml`): for each language, the rendered text contains every data item label of every purpose in the notice (R.3(b)(i)), every purpose description (R.3(b)(ii)), the fiduciary contact (s.6(3)), the three links (R.3(c)), and the `mandatory` label per purpose so mandatory and optional are told apart (CAP-3).
+Notice checks (R.3, from `backend/defaults/dpdpa.yaml`): for each language, the rendered text contains every data item label of every purpose in the notice (R.3(b)(i)), every purpose description (R.3(b)(ii)), the fiduciary contact (s.6(3)), the three links (R.3(c)), and the `mandatory` label per purpose so mandatory and optional are told apart (CAP-3).
 
 Messages: templates `consent_given`, `consent_declined`, `consent_changed`, `consent_renewed`, `withdrawal_effective`, `expiry_reminder`, `reconsent_needed`, with `fiduciary_name`, `purpose_name`, `link` and `expiry_date`. `consent config publish` renders each template per language and purpose, resolving `fiduciary_name`, `purpose_name` and `link` (§14), and stores the result in the bundle; `expiry_date` (`YYYY-MM-DD`; local date formats are the sender's) is the one value the engine substitutes when it writes a `message` event. Instances never read the filesystem.
 
@@ -636,7 +636,7 @@ Runtime modules allowed, with reason. Everything else is stdlib.
 | `github.com/goccy/go-yaml` | config files; maintained, no cgo |
 | `github.com/santhosh-tekuri/jsonschema/v6` | JSON Schema 2020-12 for config shape errors with paths; semantic rules stay in Go |
 | `github.com/prometheus/client_golang` | the exposition format operators expect |
-| `go.opentelemetry.io/otel`, `otel/sdk`, `otel/exporters/otlp/otlptrace/otlptracehttp` | opt-in tracing (off by default). The API, the span processor and the OTLP wire format are not worth rewriting, and operators expect W3C trace context and OTLP. The sub-modules that come with them (`otel/trace`, `otel/metric`, `otel/log`, `proto/otlp`, gRPC and protobuf) are transitive. `otelhttp` and `otelpgx` are not used: one would record the URL, which holds principal ids, and the pgx tracer is a 30-line interface in `internal/obs` |
+| `go.opentelemetry.io/otel`, `otel/sdk`, `otel/exporters/otlp/otlptrace/otlptracehttp` | opt-in tracing (off by default). The API, the span processor and the OTLP wire format are not worth rewriting, and operators expect W3C trace context and OTLP. The sub-modules that come with them (`otel/trace`, `otel/metric`, `otel/log`, `proto/otlp`, gRPC and protobuf) are transitive. `otelhttp` and `otelpgx` are not used: one would record the URL, which holds principal ids, and the pgx tracer is a 30-line interface in `backend/internal/obs` |
 | `golang.org/x/time/rate` | the token bucket for the opt-in rate limiter; correct under concurrency and 300 lines we do not need to own |
 
 Test only: `github.com/fergusstrange/embedded-postgres` (no Docker on dev boxes). Written in-house because they are small and must be exact: JCS (RFC 8785, restricted value set), detached JWS, UUIDv7, placeholder rendering, HTTP routing (`net/http` patterns), CLI (`flag`).
@@ -644,24 +644,24 @@ Test only: `github.com/fergusstrange/embedded-postgres` (no Docker on dev boxes)
 ## 21. Package layout
 
 ```
-cmd/consent/main.go          subcommands: serve, migrate, config validate|publish, evidence export|verify, checks verify, keys create|revoke|retire
-internal/consent             domain: ids, enums, Purpose, Notice, Policy, Event, Consent, State; pure functions (state, check, event type)
-internal/config              file loading, validation, rendering, bundle, hashing, history (supersededAt)
-internal/notice              placeholder rendering, normalisation, hash
-internal/jcs                 RFC 8785 canonicalisation for the restricted value set
-internal/sign                Signer interface, Ed25519 detached JWS, JWKS with key validity, key URIs
-internal/obs                 slog handler with request and trace ids; opt-in OpenTelemetry setup and pgx tracer
-internal/engine              capture, check, artefact, feed filtering; depends on store.Store
-internal/store               Store interface and row types
-internal/store/postgres      pgx implementation, embedded migrations
-internal/api                 net/http handlers, problem+json, auth middleware, OpenAPI examples in tests
-internal/auth                api keys, OIDC roles
-internal/jobs                leader, sequencer, expiry, grace, reminders, digest, stats, purge, partitions
-internal/evidence            export document, verify (no store dependency; used by CLI)
+backend/cmd/consent/main.go          subcommands: serve, migrate, config validate|publish, evidence export|verify, checks verify, keys create|revoke|retire
+backend/internal/consent             domain: ids, enums, Purpose, Notice, Policy, Event, Consent, State; pure functions (state, check, event type)
+backend/internal/config              file loading, validation, rendering, bundle, hashing, history (supersededAt)
+backend/internal/notice              placeholder rendering, normalisation, hash
+backend/internal/jcs                 RFC 8785 canonicalisation for the restricted value set
+backend/internal/sign                Signer interface, Ed25519 detached JWS, JWKS with key validity, key URIs
+backend/internal/obs                 slog handler with request and trace ids; opt-in OpenTelemetry setup and pgx tracer
+backend/internal/engine              capture, check, artefact, feed filtering; depends on store.Store
+backend/internal/store               Store interface and row types
+backend/internal/store/postgres      pgx implementation, embedded migrations
+backend/internal/api                 net/http handlers, problem+json, auth middleware, OpenAPI examples in tests
+backend/internal/auth                api keys, OIDC roles
+backend/internal/jobs                leader, sequencer, expiry, grace, reminders, digest, stats, purge, partitions
+backend/internal/evidence            export document, verify (no store dependency; used by CLI)
 api/openapi.yaml             contract
-schema/config.schema.json    config shape
-defaults/dpdpa.yaml          DPDPA defaults
-examples/lending/            complete example config
+backend/schema/config.schema.json    config shape
+backend/defaults/dpdpa.yaml          DPDPA defaults
+backend/examples/lending/            complete example config
 content/                     notices and messages (content engineer)
 ```
 

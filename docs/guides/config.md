@@ -3,7 +3,7 @@
 **Audience:** the person who writes the fiduciary config.  
 **Scope:** the config file, notice files, validation and publishing.
 
-The config is one YAML or JSON file you own, plus a notice text file per notice and language. It says who you are, which data you use, which systems you run, which purposes you ask for and what you tell people. `examples/lending/` is a complete one. The JSON Schema is `schema/config.schema.json`.
+The config is one YAML or JSON file you own, plus a notice text file per notice and language. It says who you are, which data you use, which systems you run, which purposes you ask for and what you tell people. `backend/examples/lending/` is a complete one. The JSON Schema is `backend/schema/config.schema.json`.
 
 ## Write it
 
@@ -19,26 +19,26 @@ Top-level sections, in the order the example uses:
 | `purposes` | what you use data for (see [concepts](concepts.md)) |
 | `notices` | the text people read, per language, and the purposes it covers |
 
-Each notice file is a template. It follows the repository-wide convention: `{{name}}` variables and one `{{#purposes}} ... {{/purposes}}` block repeated per purpose. Copy a shipped template from `content/notices/` and edit it. Placeholders are filled when you publish, so the stored text is exactly what people see.
+Each notice file is a template. It follows the repository-wide convention: `{{name}}` variables and one `{{#purposes}} ... {{/purposes}}` block repeated per purpose. Copy a shipped template from `backend/content/notices/` and edit it. Placeholders are filled when you publish, so the stored text is exactly what people see.
 
 ## Validate offline
 
 ```
-./consent config validate examples/lending/config.yaml
+./consent config validate backend/examples/lending/config.yaml
 ```
 
 ```
-examples/lending/config.yaml is valid: 4 purposes, 1 notices
+backend/examples/lending/config.yaml is valid: 4 purposes, 1 notices
 ```
 
 This checks the schema, the references (every system, data item and purpose exists), the notice templates in every language and the notice rules from the DPDPA defaults. It needs no server.
 
-Only the English notice and message text is human-written. The other 22 languages are machine drafts that need native review before use; see [content/TRANSLATIONS.md](../../content/TRANSLATIONS.md).
+Only the English notice and message text is human-written. The other 22 languages are machine drafts that need native review before use; see [backend/content/TRANSLATIONS.md](../../backend/content/TRANSLATIONS.md).
 
 ## Publish
 
 ```
-./consent config publish examples/lending/config.yaml --server http://localhost:8080 --token "$STAFF_TOKEN"
+./consent config publish backend/examples/lending/config.yaml --server http://localhost:8080 --token "$STAFF_TOKEN"
 ```
 
 ```

@@ -59,7 +59,7 @@ All data stays in your Postgres. The only outbound calls from the server are OID
 
 | Threat | Control | Test |
 | --- | --- | --- |
-| An event is altered, removed or inserted after the fact | Per-principal hash chain, head stored on the principal, `chain_links` and `chain_head` checks | `TestExportSignVerifyRoundTrip` in `internal/evidence`; `TestVerifyRejectsOneByteMutation` in `sdk/go` |
+| An event is altered, removed or inserted after the fact | Per-principal hash chain, head stored on the principal, `chain_links` and `chain_head` checks | `TestExportSignVerifyRoundTrip` in `backend/internal/evidence`; `TestVerifyRejectsOneByteMutation` in `sdk/go` |
 | An export or artefact is forged | Detached JWS over the canonical document; `signature` and `artefact_signature` checks; key validity window | `TestExportSignVerifyRoundTrip` (artefact changed under a valid export signature); `TestVerifyArtefactSignatureIsCheckedOnItsOwn` in `sdk/go` |
 | A retired or leaked key signs a later document | Verifier requires the document date inside the key's `[created_at, retired_at)` | `TestValidityWindow`, `TestRotation` |
 | Stored notice text differs from what was shown | `notice_hashes` check re-hashes normalised text; `Normalise` is a fixed point | `TestNormalise`, `FuzzNormalise` |
@@ -76,9 +76,9 @@ All data stays in your Postgres. The only outbound calls from the server are OID
 | Secrets or principal ids in logs | One access log line per request: id, route pattern, status, duration, system or subject. No headers, no body, no path values. | `TestLogsCarryNoPrincipal` (also checks the key secret) |
 | SQL injection | Every statement uses bind parameters; no query is built from request data | Review (see below) |
 | Path traversal through config | Notice and privacy policy paths must stay inside the config directory | `TestRenderFindings` |
-| Stored XSS through notice or purpose text | Web components and console escape every interpolated value; links accept only `http`, `https` and `mailto` | `web/test`, `console/test` |
-| Staff token theft from the console | Token kept in `sessionStorage` for the tab, never in `localStorage` or a cookie | `console/test` |
-| Signing key left readable | The server refuses to start if the key file is open to other users | `TestEncodeDecode` in `internal/sign` |
+| Stored XSS through notice or purpose text | Web components and console escape every interpolated value; links accept only `http`, `https` and `mailto` | `frontend/web/test`, `frontend/console/test` |
+| Staff token theft from the console | Token kept in `sessionStorage` for the tab, never in `localStorage` or a cookie | `frontend/console/test` |
+| Signing key left readable | The server refuses to start if the key file is open to other users | `TestEncodeDecode` in `backend/internal/sign` |
 | Parser crash on hostile input | Native fuzz targets for JCS, notice normalise and render, label parsing, config decoding, evidence verify, request decoding | `Fuzz*` tests, run for 60 s each before release |
 
 ## Residual risks
@@ -105,7 +105,7 @@ These limits are design decisions, stated in design section 11. Each has an ID s
 | Signing key file | Fixed. `sign.Load` now refuses a file readable or writable by other users. Group access is allowed for Kubernetes `fsGroup` mounts. The Helm chart now sets `fsGroup` and mode `0440`, because the old `0400` root-owned mount was unreadable by the non-root user. Docker Compose bind mounts keep the host mode: use `chmod 640` and a matching group, or `600` with a matching user. |
 | HTTP server | Fixed. Header limit was the 1 MiB default; now 32 KiB. Read header, read, write and idle timeouts were already set. |
 | Problem details | No stack, SQL or Go type names. Decoding errors are rewritten in terms of JSON fields. |
-| SQL | All statements in `internal/store/postgres` use `$n` parameters. gosec reports no injection finding. |
+| SQL | All statements in `backend/internal/store/postgres` use `$n` parameters. gosec reports no injection finding. |
 | Path traversal | Fixed. A notice or privacy policy path in a config could point outside the config directory; `filepath.IsLocal` is now required. The server never reads paths from requests. |
 | Integer conversions | Fixed. A `uint64` policy value above the `int` range wrapped; the pool size is clamped to `int32`. |
 | Evidence verify names | The server now reports the six SDK check names plus `artefact_derivation`, and checks the artefact's own signature, which it did not before. |
@@ -124,12 +124,12 @@ These limits are design decisions, stated in design section 11. Each has an ID s
 
 | Rule | Where | Verdict |
 | --- | --- | --- |
-| G115 integer conversion (2) | `internal/config/defaults.go`, `internal/store/postgres/postgres.go` | Fixed |
-| G704 SSRF (2) | `cmd/consent/remote.go` | Justified: the CLI calls the server URL its operator passes on the command line |
-| G703, G304 path (7) | `cmd/consent/evidencecmd.go`, `internal/config`, `internal/notice/labels.go`, `internal/sign/keys.go` | Justified: paths come from the operator's flags and config, and config paths are now confined to the config directory |
-| G703, G301, G306 (3) | `sdk/testdata/gen/main.go` | Justified: test fixture generator, not shipped |
-| G705 XSS | `internal/api/api.go` | Justified: the body is JSON with `Content-Type: application/json` |
-| G104 unhandled errors (5) | `internal/store/postgres/jobs.go`, `configs.go`, `internal/auth/authtest`, `cmd/consent/serve.go` | Justified: close and unlock on a path that is already failing, and test helpers |
+| G115 integer conversion (2) | `backend/internal/config/defaults.go`, `backend/internal/store/postgres/postgres.go` | Fixed |
+| G704 SSRF (2) | `backend/cmd/consent/remote.go` | Justified: the CLI calls the server URL its operator passes on the command line |
+| G703, G304 path (7) | `backend/cmd/consent/evidencecmd.go`, `backend/internal/config`, `backend/internal/notice/labels.go`, `backend/internal/sign/keys.go` | Justified: paths come from the operator's flags and config, and config paths are now confined to the config directory |
+| G703, G301, G306 (3) | `backend/tools/fixturegen/main.go` | Justified: test fixture generator, not shipped |
+| G705 XSS | `backend/internal/api/api.go` | Justified: the body is JSON with `Content-Type: application/json` |
+| G104 unhandled errors (5) | `backend/internal/store/postgres/jobs.go`, `configs.go`, `backend/internal/auth/authtest`, `backend/cmd/consent/serve.go` | Justified: close and unlock on a path that is already failing, and test helpers |
 
 ## Fuzzing
 
@@ -138,13 +138,13 @@ Native Go fuzz targets live next to the code. Run one for a minute with
 
 | Target | Package | Property |
 | --- | --- | --- |
-| `FuzzCanonicalize` | `internal/jcs` | No panic; output is valid JSON and a fixed point |
-| `FuzzNormalise` | `internal/notice` | Output passes `IsNormalised`; has only LF; one trailing LF |
-| `FuzzRender` | `internal/notice` | No panic; `Render` accepts only what `Placeholders` accepts |
-| `FuzzParseLabels` | `internal/notice` | No panic |
-| `FuzzConfigDecode` | `internal/config` | No panic in decode and validate; decoded config marshals |
-| `FuzzVerify` | `internal/evidence` | No panic on mutated exports; report lists every check |
-| `FuzzDecodeCapture` | `internal/api` | Accepted bodies marshal; rejected bodies are 400 problems |
+| `FuzzCanonicalize` | `backend/internal/jcs` | No panic; output is valid JSON and a fixed point |
+| `FuzzNormalise` | `backend/internal/notice` | Output passes `IsNormalised`; has only LF; one trailing LF |
+| `FuzzRender` | `backend/internal/notice` | No panic; `Render` accepts only what `Placeholders` accepts |
+| `FuzzParseLabels` | `backend/internal/notice` | No panic |
+| `FuzzConfigDecode` | `backend/internal/config` | No panic in decode and validate; decoded config marshals |
+| `FuzzVerify` | `backend/internal/evidence` | No panic on mutated exports; report lists every check |
+| `FuzzDecodeCapture` | `backend/internal/api` | Accepted bodies marshal; rejected bodies are 400 problems |
 
 Crashing inputs are kept under `testdata/fuzz` and run on every `go test`.
 

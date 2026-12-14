@@ -20,7 +20,7 @@ Standard library first. Runtime modules are limited to the list in design §20: 
 | CLI | stdlib `flag` with a small subcommand dispatcher |
 | Process config | flags, each with a `CONSENT_<FLAG>` environment default; a flag beats the environment |
 | Metrics | Prometheus text on a private admin listener (pull) |
-| Tracing | OpenTelemetry API, SDK and OTLP/HTTP exporter, opt-in, off by default. Spans are made in `internal/obs`, not with `otelhttp`, so the URL (which holds principal ids) is never recorded |
+| Tracing | OpenTelemetry API, SDK and OTLP/HTTP exporter, opt-in, off by default. Spans are made in `backend/internal/obs`, not with `otelhttp`, so the URL (which holds principal ids) is never recorded |
 | Rate limiting | `golang.org/x/time/rate` token buckets, opt-in, per client address and per caller. A gateway remains the place for global limits |
 | Errors | RFC 9457 `application/problem+json` with lower_snake `type` slugs |
 | Logging | `log/slog`, JSON or text on stdout, with request and trace ids added from the context |
@@ -33,7 +33,7 @@ Adding a runtime module needs a line in design §20 stating why the standard lib
 - We write and test things a framework would give for free: routing table, migrator, flag dispatch. They are small and covered by tests.
 - No shell completion or generated CLI docs.
 - Operators who run an OpenTelemetry collector scrape `/metrics` with its Prometheus receiver, or enable the opt-in tracing export.
-- The OpenTelemetry modules add a large, mostly transitive, set of packages to the binary even when tracing is off. They are the one place this stance bends. The evidence chain, check path and capture rules do not import them except through `internal/obs`, and a failing exporter drops spans without touching a request.
+- The OpenTelemetry modules add a large, mostly transitive, set of packages to the binary even when tracing is off. They are the one place this stance bends. The evidence chain, check path and capture rules do not import them except through `backend/internal/obs`, and a failing exporter drops spans without touching a request.
 
 ## Alternatives considered
 

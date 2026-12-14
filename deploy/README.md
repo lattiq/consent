@@ -42,7 +42,7 @@ docker compose up -d
 
 The image runs as user 65532 and compose mounts the key file with its host owner and mode. Make `secrets/signing.key` mode 0640 with group 65532, or mode 0600 owned by 65532.
 
-The config is mounted read-only from `CONSENT_CONFIG_DIR` (default `examples/lending`, expecting `config.yaml` inside). Set `POSTGRES_PASSWORD` outside local use.
+The config is mounted read-only from `CONSENT_CONFIG_DIR` (default `backend/examples/lending`, expecting `config.yaml` inside). Set `POSTGRES_PASSWORD` outside local use.
 
 ## Helm
 

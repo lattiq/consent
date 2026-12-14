@@ -23,7 +23,7 @@ For consent captured or confirmed by SMS. SMS is too short to carry a full notic
 - [ ] Use shortened or masked links that hide the destination (practice)
 - [ ] Make "STOP" apply to one purpose only while implying it ends everything, or the reverse (practice)
 - [ ] Send promotional SMS under a declined or withdrawn purpose (s.6(1), s.6(6))
-- [ ] Exceed the length budget in content/check.py for the language (practice)
+- [ ] Exceed the length budget in backend/content/check.py for the language (practice)
 
 ## Record
 

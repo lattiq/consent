@@ -20,20 +20,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       # `make install` pulls golangci-lint and the other dev tools. `make check` runs lint and the race tests.
       - run: make install
       - run: make check
 
-  web:
-    # Covers web/ and console/: type-check, ESLint, Prettier, then both test suites.
+  frontend:
+    # Covers frontend/web and frontend/console: type-check, ESLint, Prettier, then both test suites.
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: frontend/.nvmrc
           cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run check
       - name: Test web
@@ -45,10 +50,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: python3 -I content/check.py
+      - run: python3 -I backend/content/check.py
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: frontend/.nvmrc
       # Rendering every mermaid block fails the job on a syntax error. The runner needs --no-sandbox.
       - name: Validate mermaid diagrams
         run: |
@@ -62,7 +67,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: frontend/.nvmrc
       - run: make openapi-lint
 
   docker:
@@ -71,8 +76,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
         with:
-          dockerfile: Dockerfile
-      - run: docker build -t consent:ci .
+          dockerfile: backend/Dockerfile
+      - run: docker build -t consent:ci backend
 
   helm:
     runs-on: ubuntu-latest
@@ -153,7 +158,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: sdk/typescript/.nvmrc
@@ -164,7 +170,7 @@ jobs:
           java-version: 17
       - name: Generate a fresh export, signed with a new key
         run: |
-          go run ./sdk/testdata/gen "$RUNNER_TEMP/fixture"
+          go -C backend run ./tools/fixturegen "$RUNNER_TEMP/fixture"
           cp "$RUNNER_TEMP"/fixture/*.json sdk/testdata/
       - name: Verify it with all four SDKs
         run: |

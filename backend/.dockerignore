@@ -1,0 +1,6 @@
+# Build context is backend/. Keep the image build to Go sources and embedded data.
+bench
+tools
+*.test
+**/*_test.go
+**/testdata

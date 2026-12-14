@@ -730,7 +730,7 @@ paths:
                   type: integer
                   description: Version the author built against. 0 for the first publish.
                 config:
-                  description: Validates against schema/config.schema.json.
+                  description: Validates against backend/schema/config.schema.json.
                   type: object
                 notices:
                   $ref: "#/components/schemas/RenderedNotices"

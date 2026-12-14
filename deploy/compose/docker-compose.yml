@@ -6,7 +6,7 @@ name: consent
 x-consent: &consent
   image: ${CONSENT_IMAGE:-consent:dev}
   build:
-    context: ../..
+    context: ../../backend
   environment:
     CONSENT_DB_URL: postgres://consent:${POSTGRES_PASSWORD:-consent}@postgres:5432/consent?sslmode=disable
     CONSENT_SIGNING_KEY_FILE: /run/secrets/signing_key
@@ -44,7 +44,7 @@ services:
     secrets:
       - signing_key
     volumes:
-      - ${CONSENT_CONFIG_DIR:-../../examples/lending}:/etc/consent:ro
+      - ${CONSENT_CONFIG_DIR:-../../backend/examples/lending}:/etc/consent:ro
     healthcheck:
       test: ["CMD", "consent", "healthcheck"]
       interval: 10s

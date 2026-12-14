@@ -2,7 +2,7 @@
 
 Checklist: docs/checklists/sms.md. SMS cannot hold the notice, so it sits behind a full link. Use `channel: sms`, `method: api`. One keyword per purpose.
 
-## Messages (keep within the length budget of content/check.py for the language)
+## Messages (keep within the length budget of backend/content/check.py for the language)
 
 Ask, one message per purpose, in the person's language:
 

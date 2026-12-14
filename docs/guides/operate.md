@@ -214,4 +214,4 @@ Releases are tags `v*`; the workflow attaches binaries for linux and darwin on a
 
 ## Capacity
 
-The design target is 100M people and 20,000 checks a second. It is a design target, not a measured result. Measured numbers, with the hardware and the data size they came from, are in `bench/README.md`.
+The design target is 100M people and 20,000 checks a second. It is a design target, not a measured result. Measured numbers, with the hardware and the data size they came from, are in `backend/bench/README.md`.

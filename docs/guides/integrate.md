@@ -40,7 +40,7 @@ createServer(async (req, res) => {
 }).listen(8090);
 ```
 
-Then drop the screens from [web/](../../web/README.md) into your pages:
+Then drop the screens from [frontend/web/](../../frontend/web/README.md) into your pages:
 
 ```html
 <consent-notice notice-url="/consent/notices/onboarding" capture-url="/consent/captures" principal="CUST-1001" channel="web"></consent-notice>

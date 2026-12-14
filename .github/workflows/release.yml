@@ -24,7 +24,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - name: build
         env:
           CGO_ENABLED: "0"
@@ -32,7 +33,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X main.commit=${{ github.sha }}" -o dist/consent ./cmd/consent
+          go -C backend build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X main.commit=${{ github.sha }}" -o ../dist/consent ./cmd/consent
           tar -C dist -czf "consent_${GITHUB_REF_NAME}_${GOOS}_${GOARCH}.tar.gz" consent
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -102,7 +103,7 @@ jobs:
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          context: .
+          context: backend
           platforms: linux/amd64,linux/arm64
           push: ${{ steps.ref.outputs.registry != '' }}
           tags: ${{ steps.ref.outputs.registry || 'consent' }}:${{ steps.ref.outputs.version }}

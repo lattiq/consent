@@ -10,22 +10,37 @@ Guide for engineers and AI coding tools working in this repository. Start with [
 
 ## Layout
 
+The repository root holds six directories. Each has one job.
+
+| Path | What it holds |
+| --- | --- |
+| `backend/` | The server: one Go module (`github.com/lattiq/consent/backend`) |
+| `frontend/` | Browser code: the embeddable web components and the staff console |
+| `api/` | The HTTP contract (`openapi.yaml`) and the Bruno collection that exercises it |
+| `sdk/` | Client SDKs in Go, Python, TypeScript and Java, and their shared fixture |
+| `deploy/` | Compose file, Helm chart, Prometheus rules |
+| `docs/` | Design, ADRs, security, compliance mapping, guides, channel and checklist pages |
+
+Inside `backend/`:
+
 | Path | What it holds |
 | --- | --- |
 | `cmd/consent/` | The binary: `serve`, `migrate`, `config`, `evidence`, `checks`, `keys`, `healthcheck`, `version` |
-| `internal/` | Server packages, by layer ([ADR 0012](docs/adr/0012-package-layout.md)): `api`, `engine`, `store` and `store/postgres`, `consent` (domain), `config`, `notice`, `jcs`, `sign`, `evidence`, `auth`, `jobs`, `obs` (logging and opt-in tracing) |
-| `api/openapi.yaml` | The HTTP contract. Change it with the code. |
-| `schema/` | JSON Schema for the config file |
-| `defaults/` | DPDP defaults loaded by the config |
+| `internal/` | Server packages, by layer ([ADR 0012](docs/adr/0012-package-layout.md)): `api`, `engine`, `store` and `store/postgres`, `consent` (domain), `config`, `notice`, `jcs`, `sign`, `evidence`, `auth`, `jobs`, `obs` (logs, traces and metrics) |
 | `content/` | Notice and message templates per language, and the checker |
+| `defaults/` | DPDP defaults loaded by the config |
+| `schema/` | JSON Schema for the config file |
 | `examples/lending/` | A complete example config, used by tests and the quickstart |
-| `sdk/go`, `sdk/python`, `sdk/typescript`, `sdk/java` | Client SDKs with offline verification. `sdk/testdata/` is the shared fixture. Each has its own build and README. |
-| `web/` | Shadow-DOM custom elements. Vanilla ES modules, no build step, no dependencies. |
-| `console/` | Staff console. Vanilla ES modules, no build step. |
-| `deploy/` | Compose file, Helm chart, Prometheus rules, deployment README |
-| `docs/` | Design, ADRs, security, compliance mapping, guides, channel and checklist pages |
 | `bench/` | Load benchmark |
 | `tools/devidp/` | A development-only OIDC provider |
+| `tools/fixturegen/` | Regenerates the SDK fixture in `sdk/testdata/` |
+
+Inside `frontend/`:
+
+| Path | What it holds |
+| --- | --- |
+| `web/` | Shadow-DOM custom elements. Vanilla ES modules, no build step, no dependencies. |
+| `console/` | Staff console. Vanilla ES modules, no build step. |
 
 ## Build and test
 
@@ -43,9 +58,9 @@ A Makefile wraps the commands. Run `make help` for the list.
 | `make fix` | Format, apply lint fixes, tidy modules |
 | `make version` | Show the version and commit |
 
-The Makefile lists Go packages through `$(PKGS)`, which skips `node_modules/`. After `npm ci`, a bare `go test ./...` would compile third-party Go files that npm installs there, so use `make test` and `make build`. CI runs the Go job without `npm ci`.
+Run `make` from the repository root. Go targets run in `backend/` (through `go -C backend`) and frontend targets in `frontend/`. To work on one part directly, `cd` into it: `backend/` is a plain Go module and `frontend/` a plain npm package.
 
-SDK, web, console and content checks have their own targets in the Makefile and their own commands in each README.
+SDK, frontend and content checks have their own targets in the Makefile and their own commands in each README.
 
 ## Conventions
 
@@ -64,7 +79,7 @@ Places where this repo departs from common Go service practice, with the reason.
 
 | Exception | Decision |
 | --- | --- |
-| Dev tool directives live in `tools/tools.mod`, not the root `go.mod`, so the server module graph and the Docker build stay lean. The file is not named `go.mod` so `tools/devidp` stays in the root module. | `make install` |
+| Dev tool directives live in `backend/tools/tools.mod`, not `backend/go.mod`, so the server module graph and the Docker build stay lean. The file is not named `go.mod` so `backend/tools/devidp` stays in the server module. | `make install` |
 | Standard-library router, no web framework | [ADR 0010](docs/adr/0010-stack-and-dependencies.md) |
 | pgx and hand-written SQL, no ORM; own forward-only migrator | [ADR 0010](docs/adr/0010-stack-and-dependencies.md) |
 | Stdlib `flag` CLI, no Cobra or viper | [ADR 0010](docs/adr/0010-stack-and-dependencies.md) |
@@ -74,6 +89,6 @@ Places where this repo departs from common Go service practice, with the reason.
 | Bearer API keys for systems, direct OIDC for staff | [ADR 0008](docs/adr/0008-authentication.md) |
 | One binary, distroless image, Helm and Compose, signed releases | [ADR 0009](docs/adr/0009-packaging.md) |
 | Principal ids are opaque pseudonyms the server does not hash | [ADR 0011](docs/adr/0011-opaque-principal-ids.md) |
-| Vanilla JS for `web/` and `console/`, no framework or build | Browser code is embedded in third-party pages and must have no dependencies |
+| Vanilla JS for `frontend/web/` and `frontend/console/`, no framework or build | Browser code is embedded in third-party pages and must have no dependencies |
 | Server and four SDKs in one repository | One shared conformance fixture keeps them in step |
 | Per-principal state is derived at read time; events are insert-only | [ADR 0001](docs/adr/0001-lazy-state.md), [ADR 0003](docs/adr/0003-evidence-chain-and-signing.md) |

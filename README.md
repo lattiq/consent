@@ -13,7 +13,7 @@ Run every command from the repository root. You need Go 1.26, Node 22 or later, 
 ### 1. Build
 
 ```
-go build -o consent ./cmd/consent
+go -C backend build -o ../consent ./cmd/consent
 ./consent version
 ```
 
@@ -71,7 +71,7 @@ key id 75c9fa336da6b585
 ### 5. Serve
 
 ```
-./consent serve --signing-key-file signing.key --config examples/lending/config.yaml
+./consent serve --signing-key-file signing.key --config backend/examples/lending/config.yaml
 ```
 
 The server publishes the config as version 1 on first start. In another terminal:
@@ -108,7 +108,7 @@ curl -s -X POST localhost:8080/v1/captures \
 [('given', 'loan-underwriting'), ('given', 'loan-offers-sms'), ('declined', 'partner-cross-sell')]
 ```
 
-`"version":5` is the version of the `onboarding` notice in `examples/lending/config.yaml`; the capture must name the version the person saw, and the server refuses an out-of-date one.
+`"version":5` is the version of the `onboarding` notice in `backend/examples/lending/config.yaml`; the capture must name the version the person saw, and the server refuses an out-of-date one.
 
 `account-servicing` is not in the request: it rests on legitimate use, not consent, and the server refuses a consent choice for it (`purpose_not_consent`).
 
@@ -169,18 +169,18 @@ curl -s -X POST localhost:8080/v1/feed/acks -H "Authorization: Bearer $SMS_KEY" 
 
 ### 9. Export and verify evidence
 
-Evidence export is for staff, so it needs an OIDC access token with the role `compliance_owner`, `auditor` or `administrator`. In production that comes from your identity provider. For a local run, `tools/devidp` is a development-only identity provider: it serves discovery and a JWKS on 127.0.0.1 and prints a token for a role and an audience. Never use it outside your machine.
+Evidence export is for staff, so it needs an OIDC access token with the role `compliance_owner`, `auditor` or `administrator`. In production that comes from your identity provider. For a local run, `backend/tools/devidp` is a development-only identity provider: it serves discovery and a JWKS on 127.0.0.1 and prints a token for a role and an audience. Never use it outside your machine.
 
 In a new terminal, start it and keep it running. It prints the token as its first line:
 
 ```
-go run ./tools/devidp --role compliance_owner --audience consent-dev > staff.token
+go -C backend run ./tools/devidp --role compliance_owner --audience consent-dev > staff.token
 ```
 
 Stop the server from step 5 (Ctrl-C) and start it again with the provider's issuer and audience:
 
 ```
-./consent serve --signing-key-file signing.key --config examples/lending/config.yaml \
+./consent serve --signing-key-file signing.key --config backend/examples/lending/config.yaml \
   --oidc-issuer http://127.0.0.1:9099 --oidc-audience consent-dev
 ```
 
@@ -203,11 +203,11 @@ Verification needs no server and no database. See [docs/guides/evidence.md](docs
 The screens are plain files. Each demo serves them next to a fake of the API, so they run without the server above:
 
 ```
-node web/demo/server.mjs       # http://127.0.0.1:8787   notice, /manage.html, /demo/banner.html
-node console/demo/server.mjs   # http://127.0.0.1:8788   the compliance console
+node frontend/web/demo/server.mjs       # http://127.0.0.1:8787   notice, /manage.html, /demo/banner.html
+node frontend/console/demo/server.mjs   # http://127.0.0.1:8788   the compliance console
 ```
 
-The demo servers are a fake API for looking at the screens. They are not the engine and record nothing. To point the notice component at the real server from steps 1 to 9, run the 25-line proxy in [docs/guides/integrate.md](docs/guides/integrate.md#1-capture-from-a-screen) with `CONSENT_KEY=$APP_KEY`, serve it on the same origin as your page, and set the element's `notice-url` and `capture-url` to the proxy's `/consent/notices/onboarding` and `/consent/captures`. More in [web/README.md](web/README.md) and [console/README.md](console/README.md).
+The demo servers are a fake API for looking at the screens. They are not the engine and record nothing. To point the notice component at the real server from steps 1 to 9, run the 25-line proxy in [docs/guides/integrate.md](docs/guides/integrate.md#1-capture-from-a-screen) with `CONSENT_KEY=$APP_KEY`, serve it on the same origin as your page, and set the element's `notice-url` and `capture-url` to the proxy's `/consent/notices/onboarding` and `/consent/captures`. More in [frontend/web/README.md](frontend/web/README.md) and [frontend/console/README.md](frontend/console/README.md).
 
 Screenshots, light and dark, desktop and 390 px wide, are in [docs/images](docs/images).
 
@@ -230,7 +230,7 @@ pg_ctl -D ./pgdata stop
 | [docs/guides/config.md](docs/guides/config.md) | write and publish a config, versions, re-consent |
 | [docs/guides/operate.md](docs/guides/operate.md) | deploy, keys, backups, alerts, upgrades |
 | [docs/guides/evidence.md](docs/guides/evidence.md) | export, verify offline, what the checks prove |
-| [content/TRANSLATIONS.md](content/TRANSLATIONS.md) | which notice languages are reviewed (only English is human-written) |
+| [backend/content/TRANSLATIONS.md](backend/content/TRANSLATIONS.md) | which notice languages are reviewed (only English is human-written) |
 | [docs/design.md](docs/design.md) | the full design |
 | [docs/adr](docs/adr) | decisions and why |
 | [docs/security.md](docs/security.md) | threat model and controls |

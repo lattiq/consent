@@ -27,7 +27,7 @@ Do not re-ask on every launch after a decline (practice).
 
 ## WebView fallback
 
-If the native screen is not ready, open a WebView on a page that embeds `<consent-notice>` from web/. Pass `principal` and `channel="app"` as attributes and keep the proxy on your own origin. Listen for `consent-captured` through a JS bridge, then close the WebView. Do not let the page load third-party scripts.
+If the native screen is not ready, open a WebView on a page that embeds `<consent-notice>` from frontend/web/. Pass `principal` and `channel="app"` as attributes and keep the proxy on your own origin. Listen for `consent-captured` through a JS bridge, then close the WebView. Do not let the page load third-party scripts.
 
 ## Record
 
