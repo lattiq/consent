@@ -14,5 +14,6 @@
 | [0010](0010-stack-and-dependencies.md) | Stack and dependency budget |
 | [0011](0011-opaque-principal-ids.md) | Principal ids are opaque pseudonyms |
 | [0012](0012-package-layout.md) | Package layout by layer |
+| [0013](0013-opentelemetry-metrics.md) | OpenTelemetry for metrics, with a Prometheus exporter |
 
 Format: `# ADR NNNN: title`, then `**Status:**` (Proposed, Accepted, or Superseded by NNNN), `**Date:**` and `**Related:**` (requirement IDs or design sections). Sections: Context, Decision, Consequences, Alternatives considered. Keep each under 60 lines. Do not edit an accepted ADR to change its decision: add an `## Amendment YYYY-MM-DD` block for a small change, or write a new ADR that supersedes it and link both ways.

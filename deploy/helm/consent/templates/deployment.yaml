@@ -18,6 +18,7 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         {{- include "consent.podSecurity" . | nindent 8 }}
       containers:
@@ -29,6 +30,8 @@ spec:
             - --addr=:8080
             - --metrics-addr=:{{ .Values.adminPort }}
             - --config=/etc/consent/config.yaml
+            - --shutdown-delay={{ .Values.shutdownDelay }}
+            - --shutdown-timeout={{ .Values.shutdownTimeout }}
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
@@ -36,6 +39,9 @@ spec:
             {{- include "consent.env" . | nindent 12 }}
             - name: CONSENT_SIGNING_KEY_FILE
               value: /run/secrets/consent/{{ .Values.signingKey.key }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - {name: http, containerPort: 8080}
             - {name: admin, containerPort: {{ .Values.adminPort }}}

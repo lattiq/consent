@@ -23,6 +23,18 @@ config:
 # Extra arguments for `consent serve`.
 extraArgs: []
 
+# Extra environment variables for `consent serve`, such as the standard OpenTelemetry ones:
+#   - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector:4318"}
+#   - {name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.cluster.name=prod"}
+extraEnv: []
+
+# Graceful shutdown. On SIGTERM the pod answers /readyz with 503 at once, keeps serving for
+# shutdownDelay so endpoints drop it, then drains within shutdownTimeout. Keep shutdownTimeout
+# below terminationGracePeriodSeconds, and shutdownDelay above the readiness probe period (5s).
+shutdownDelay: 5s
+shutdownTimeout: 25s
+terminationGracePeriodSeconds: 30
+
 service:
   type: ClusterIP
   port: 80

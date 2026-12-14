@@ -43,3 +43,7 @@ Adding a runtime module needs a line in design §20 stating why the standard lib
 - **Cobra and viper.** Completions and generated docs for a dozen dependencies. The binary has under ten subcommands. Revisit if the command set grows.
 - **OTLP push as the only telemetry.** Needs a collector for any metrics at all. Pull is what Prometheus and Kubernetes operators already run.
 - **A different error envelope.** The OpenAPI contract and four SDKs rely on problem+json, which is a standard.
+
+## Amendment 2026-12-14
+
+The Metrics row is superseded by [ADR 0013](0013-opentelemetry-metrics.md): metrics use the OpenTelemetry metrics API, served as Prometheus text on the same private admin listener through the OpenTelemetry Prometheus exporter, with optional OTLP push. Tracing now also honours the standard `OTEL_*` variables and can use gRPC. The Prometheus client remains only as the exporter's scrape handler. The consequence "operators who run an OpenTelemetry collector scrape `/metrics`" still holds; they can now receive OTLP instead.

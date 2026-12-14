@@ -29,8 +29,9 @@ type Options struct {
 	MaxConns        int
 	MaxConnLifetime time.Duration
 	MaxConnIdleTime time.Duration
-	// Tracer, if set, sees every query on both pools.
-	Tracer pgx.QueryTracer
+	// Tracer, if set, returns the tracer for the pool it names ("primary" or "replica"). The
+	// tracer sees every query of that pool, and its acquires too if it is a pgxpool.AcquireTracer.
+	Tracer func(pool string) pgx.QueryTracer
 }
 
 // Postgres is the store. Every method is safe for concurrent use. Reads that
@@ -43,15 +44,20 @@ type Postgres struct {
 
 var _ store.Store = (*Postgres)(nil)
 
-// Open connects and verifies the schema version matches this binary.
+// ErrUnreachable wraps a failure to reach Postgres at all, as opposed to a schema or settings
+// problem. Callers may retry it; the other errors of Open do not go away on retry.
+var ErrUnreachable = errors.New("postgres: database unreachable")
+
+// Open connects and verifies the schema version matches this binary. A database that cannot be
+// reached gives an error wrapping ErrUnreachable.
 func Open(ctx context.Context, o Options) (store.Store, error) {
-	primary, err := connect(ctx, o.URL, o)
+	primary, err := connect(ctx, o.URL, "primary", o)
 	if err != nil {
 		return nil, err
 	}
 	p := &Postgres{primary: primary, replica: primary}
 	if o.ReplicaURL != "" {
-		if p.replica, err = connect(ctx, o.ReplicaURL, o); err != nil {
+		if p.replica, err = connect(ctx, o.ReplicaURL, "replica", o); err != nil {
 			primary.Close()
 			return nil, err
 		}
@@ -72,7 +78,7 @@ func New(primary, replica *pgxpool.Pool) *Postgres {
 	return &Postgres{primary: primary, replica: replica}
 }
 
-func connect(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
+func connect(ctx context.Context, url, name string, o Options) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -87,7 +93,7 @@ func connect(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) 
 		cfg.MaxConnIdleTime = o.MaxConnIdleTime
 	}
 	if o.Tracer != nil {
-		cfg.ConnConfig.Tracer = o.Tracer
+		cfg.ConnConfig.Tracer = o.Tracer(name)
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -95,7 +101,10 @@ func connect(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) 
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, err
+		if s := sqlState(err); s != "" && s != "57P03" { // the server answered: bad password, no such database
+			return nil, fmt.Errorf("%s pool: %w", name, err)
+		}
+		return nil, fmt.Errorf("%w: %s pool: %w", ErrUnreachable, name, err)
 	}
 	return pool, nil
 }
@@ -112,7 +121,7 @@ func (p *Postgres) PoolStats() map[string]store.PoolStat {
 func poolStat(pool *pgxpool.Pool) store.PoolStat {
 	s := pool.Stat()
 	return store.PoolStat{Acquired: s.AcquiredConns(), Idle: s.IdleConns(), Max: s.MaxConns(),
-		EmptyAcquires: s.EmptyAcquireCount(), AcquireWait: s.AcquireDuration()}
+		CanceledAcquires: s.CanceledAcquireCount()}
 }
 
 // Ping reports whether the primary is reachable.

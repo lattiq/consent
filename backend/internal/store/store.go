@@ -306,10 +306,9 @@ type PurposeStats struct {
 // PoolStat is a snapshot of one connection pool.
 type PoolStat struct {
 	Acquired, Idle, Max int32
-	// EmptyAcquires counts acquires that had to wait because no idle connection was free.
-	EmptyAcquires int64
-	// AcquireWait is the total time spent waiting in acquires.
-	AcquireWait time.Duration
+	// CanceledAcquires counts acquires whose context ended before a connection was free:
+	// requests that timed out waiting for the pool.
+	CanceledAcquires int64
 }
 
 // PoolStatter is implemented by stores that hold connection pools, keyed "primary" and

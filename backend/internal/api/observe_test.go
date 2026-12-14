@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/lattiq/consent/backend/internal/auth"
+	"github.com/lattiq/consent/backend/internal/config"
 	"github.com/lattiq/consent/backend/internal/obs"
 	"github.com/lattiq/consent/backend/internal/store"
 )
@@ -82,7 +85,7 @@ func TestObserveLogLevels(t *testing.T) {
 		level  string
 	}{{200, "DEBUG"}, {302, "DEBUG"}, {404, "DEBUG"}, {401, "WARN"}, {429, "WARN"}, {500, "ERROR"}, {503, "ERROR"}} {
 		logs.Reset()
-		h := s.observe("test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status) }))
+		h := s.observe("/x", "test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status) }))
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
 		if !strings.Contains(logs.String(), `"level":"`+tc.level+`"`) || !strings.Contains(logs.String(), `"msg":"api.Server request completed"`) {
 			t.Errorf("status %d: %s", tc.status, logs.String())
@@ -93,8 +96,8 @@ func TestObserveLogLevels(t *testing.T) {
 func TestPanicBecomesProblem500(t *testing.T) {
 	e := newMemEnv(t)
 	var logs bytes.Buffer
-	s := &Server{Log: debugLogger(&logs), Metrics: NewMetrics(e.eng.Config, e.st)}
-	h := s.observe("boom", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("kaboom") }))
+	s := &Server{Log: debugLogger(&logs), Metrics: newTestMetrics(t, e.eng.Config, e.st)}
+	h := s.observe("/x", "boom", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("kaboom") }))
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/x", nil)
 	r.Header.Set("X-Request-Id", "req-7")
@@ -104,21 +107,21 @@ func TestPanicBecomesProblem500(t *testing.T) {
 		!strings.Contains(w.Body.String(), "urn:lattiq:consent:problem:internal") {
 		t.Errorf("response = %d %s %s", w.Code, w.Header().Get("Content-Type"), w.Body)
 	}
-	for _, want := range []string{`"level":"ERROR"`, `"request_id":"req-7"`, `"panic":"kaboom"`, `"stack":"goroutine`, `"route":"boom"`} {
+	for _, want := range []string{`"level":"ERROR"`, `"request_id":"req-7"`, `"panic":"kaboom"`, `"stack":"goroutine`, `"http.route":"/x"`} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("log lacks %s: %s", want, logs.String())
 		}
 	}
 	scrape := httptest.NewRecorder()
 	s.Metrics.Handler().ServeHTTP(scrape, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if !strings.Contains(scrape.Body.String(), `consent_http_requests_total{route="boom",status="500"} 1`) {
+	if !strings.Contains(scrape.Body.String(), `http_server_request_duration_seconds_count{error_type="500",http_request_method="GET",http_response_status_code="500",http_route="/x",network_protocol_version="1.1",url_scheme="http"} 1`) {
 		t.Errorf("500 not counted:\n%s", scrape.Body)
 	}
 }
 
 func TestPanicAfterWriteKeepsResponse(t *testing.T) {
 	s := &Server{Log: debugLogger(io.Discard)}
-	h := s.observe("boom", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := s.observe("/x", "boom", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("partial"))
 		panic("late")
 	}))
@@ -132,8 +135,8 @@ func TestPanicAfterWriteKeepsResponse(t *testing.T) {
 func TestAbortHandlerIsRepanickedAndNotLogged(t *testing.T) {
 	e := newMemEnv(t)
 	var logs bytes.Buffer
-	s := &Server{Log: debugLogger(&logs), Metrics: NewMetrics(e.eng.Config, e.st)}
-	h := s.observe("abort", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	s := &Server{Log: debugLogger(&logs), Metrics: newTestMetrics(t, e.eng.Config, e.st)}
+	h := s.observe("/x", "abort", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
 	defer func() {
 		if p := recover(); p != http.ErrAbortHandler {
 			t.Errorf("recovered %v, want http.ErrAbortHandler", p)
@@ -143,7 +146,7 @@ func TestAbortHandlerIsRepanickedAndNotLogged(t *testing.T) {
 		}
 		scrape := httptest.NewRecorder()
 		s.Metrics.Handler().ServeHTTP(scrape, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-		if strings.Contains(scrape.Body.String(), `route="abort",status="500"`) {
+		if strings.Contains(scrape.Body.String(), `http_response_status_code="500"`) {
 			t.Errorf("a deliberate abort was counted as a 500:\n%s", scrape.Body)
 		}
 	}()
@@ -159,14 +162,14 @@ func TestObserveContinuesTheTraceAndStampsLogs(t *testing.T) {
 
 	var logs bytes.Buffer
 	s := &Server{Log: debugLogger(&logs)}
-	h := s.observe("check", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	h := s.observe("/v1/principals/{principal}/events", "listEvents", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
 	r := httptest.NewRequest(http.MethodPost, "/v1/principals/SECRET-PERSON-77/events", nil)
 	const traceID = "0af7651916cd43dd8448eb211c80319c"
 	r.Header.Set("Traceparent", "00-"+traceID+"-b7ad6b7169203331-01")
 	h.ServeHTTP(httptest.NewRecorder(), r)
 
 	spans := sr.Ended()
-	if len(spans) != 1 || spans[0].SpanContext().TraceID().String() != traceID || spans[0].Name() != "api.check" || spans[0].Status().Code.String() != "Error" {
+	if len(spans) != 1 || spans[0].SpanContext().TraceID().String() != traceID || spans[0].Name() != "POST /v1/principals/{principal}/events" || spans[0].Status().Code.String() != "Error" {
 		t.Fatalf("spans = %+v", spans)
 	}
 	for _, a := range spans[0].Attributes() {
@@ -197,25 +200,114 @@ type poolStore struct{ store.Store }
 
 func (poolStore) PoolStats() map[string]store.PoolStat {
 	return map[string]store.PoolStat{
-		"primary": {Acquired: 3, Idle: 2, Max: 10, EmptyAcquires: 7, AcquireWait: 1500 * time.Millisecond},
+		"primary": {Acquired: 3, Idle: 2, Max: 10, CanceledAcquires: 7},
 		"replica": {Max: 4},
 	}
 }
 
-func TestMetricsExposePoolState(t *testing.T) {
-	e := newMemEnv(t)
-	m := NewMetrics(e.eng.Config, poolStore{e.st})
+// newTestMetrics builds Metrics on a fresh telemetry setup with no export and an empty
+// environment, so tests do not share instruments.
+func newTestMetrics(t *testing.T, history *config.History, st store.Store) *Metrics {
+	t.Helper()
+	res, err := obs.NewResource(context.Background(), obs.ResourceOptions{Service: "consent", Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tel, err := obs.Setup(context.Background(), obs.Options{Resource: res, Getenv: func(string) string { return "" },
+		Log: slog.New(slog.NewJSONHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
+	m, err := NewMetrics(tel, history, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func scrapeMetrics(t *testing.T, m *Metrics) string {
+	t.Helper()
 	w := httptest.NewRecorder()
 	m.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	return w.Body.String()
+}
+
+func TestMetricsExposePoolState(t *testing.T) {
+	e := newMemEnv(t)
+	body := scrapeMetrics(t, newTestMetrics(t, e.eng.Config, poolStore{e.st}))
 	for _, want := range []string{
-		`consent_db_pool_connections{pool="primary",state="acquired"} 3`,
-		`consent_db_pool_connections{pool="primary",state="idle"} 2`,
-		`consent_db_pool_max_connections{pool="replica"} 4`,
-		`consent_db_pool_empty_acquires_total{pool="primary"} 7`,
-		`consent_db_pool_acquire_wait_seconds_total{pool="primary"} 1.5`,
+		`db_client_connection_count{db_client_connection_pool_name="primary",db_client_connection_state="used"} 3`,
+		`db_client_connection_count{db_client_connection_pool_name="primary",db_client_connection_state="idle"} 2`,
+		`db_client_connection_max{db_client_connection_pool_name="replica"} 4`,
+		`db_client_connection_timeouts_total{db_client_connection_pool_name="primary"} 7`,
 	} {
-		if !strings.Contains(w.Body.String(), want) {
-			t.Errorf("metrics lack %s", want)
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics lack %s:\n%s", want, body)
+		}
+	}
+}
+
+func TestMetricsJobRunsAndLeader(t *testing.T) {
+	e := newMemEnv(t)
+	m := newTestMetrics(t, e.eng.Config, e.st)
+	m.Leader(true)
+	m.JobRun("sequence", 2*time.Millisecond, nil)
+	m.JobRun("digest", time.Second, context.DeadlineExceeded)
+	m.JobRun("expire", time.Second, errors.New("boom"))
+	body := scrapeMetrics(t, m)
+	for _, want := range []string{
+		`consent_leader 1`,
+		`consent_job_duration_seconds_count{consent_job_name="sequence"} 1`,
+		`consent_job_duration_seconds_count{consent_job_name="digest",error_type="timeout"} 1`,
+		`consent_job_duration_seconds_count{consent_job_name="expire",error_type="_OTHER"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics lack %s:\n%s", want, body)
+		}
+	}
+}
+
+// TestNoPrincipalInTelemetry drives real requests that carry a principal id in the path, the
+// query and the body, and checks no metric label and no span attribute holds it.
+func TestNoPrincipalInTelemetry(t *testing.T) {
+	sr := tracetest.NewSpanRecorder()
+	prevTP := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)))
+	t.Cleanup(func() { otel.SetTracerProvider(prevTP) })
+
+	e := newMemEnv(t)
+	const who = "PRINCIPAL-SECRET-4242"
+	e.capture(who, "loan-offers-sms", "accept")
+	e.call("POST", "/v1/checks", e.key("sms-campaigns", auth.ScopeCheck), map[string]any{"principals": []string{who}, "purposes": []string{"loan-offers-sms"}})
+	e.call("GET", "/v1/principals/"+who, e.key("sms-campaigns", auth.ScopeRead), nil)
+	e.call("GET", "/v1/principals/"+who+"/events?limit=5", e.staff[auth.RoleAuditor], nil)
+	e.call("GET", "/nowhere/"+who, "", nil)
+
+	resp, err := http.Get(e.admin.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(body), who) {
+		t.Errorf("a metric label holds the principal id")
+	}
+	if !strings.Contains(string(body), `http_route="/v1/principals/{principal}"`) {
+		t.Errorf("route template missing from metrics:\n%s", body)
+	}
+	spans := sr.Ended()
+	if len(spans) == 0 {
+		t.Fatal("no spans recorded")
+	}
+	for _, s := range spans {
+		if strings.Contains(s.Name(), who) {
+			t.Errorf("span name %q holds the principal id", s.Name())
+		}
+		for _, a := range s.Attributes() {
+			if strings.Contains(a.Value.String(), who) {
+				t.Errorf("span %s attribute %s holds the principal id", s.Name(), a.Key)
+			}
 		}
 	}
 }

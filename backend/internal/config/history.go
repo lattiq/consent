@@ -20,6 +20,8 @@ type History struct {
 
 	lastReloadAt  time.Time
 	lastReloadErr error
+
+	stopped chan struct{} // closed when the watch loop has returned
 }
 
 // point is one purpose version as first published.
@@ -31,7 +33,7 @@ type point struct {
 
 // NewHistory loads every version from src and reloads on Watch until ctx is done.
 func NewHistory(ctx context.Context, src Source) (*History, error) {
-	h := &History{}
+	h := &History{stopped: make(chan struct{})}
 	if err := h.Reload(ctx, src); err != nil {
 		return nil, err
 	}
@@ -45,15 +47,19 @@ func NewHistory(ctx context.Context, src Source) (*History, error) {
 
 // NewHistoryFrom builds a history from versions already in hand: tests, the CLI and the verifier.
 func NewHistoryFrom(versions ...Version) *History {
-	h := &History{}
+	h := &History{stopped: make(chan struct{})}
+	close(h.stopped)
 	h.replace(versions)
 	return h
 }
 
 func (h *History) follow(ctx context.Context, src Source, ch <-chan struct{}) {
+	defer close(h.stopped)
 	for {
 		select {
 		case <-ctx.Done():
+			for range ch { // the source closes ch once it has let go of its connection
+			}
 			return
 		case _, ok := <-ch:
 			if !ok {
@@ -63,6 +69,17 @@ func (h *History) follow(ctx context.Context, src Source, ch <-chan struct{}) {
 		}
 	}
 }
+
+// Stopped is closed once the watch loop NewHistory started has returned, after its ctx ended and
+// the source closed the watch channel. Shutdown waits on it before closing the database.
+func (h *History) Stopped() <-chan struct{} {
+	if h.stopped == nil { // a zero History has no watch loop
+		return closedChan
+	}
+	return h.stopped
+}
+
+var closedChan = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
 
 // Reload replaces the view with what src holds now. The outcome is kept for LastReload.
 func (h *History) Reload(ctx context.Context, src Source) error {

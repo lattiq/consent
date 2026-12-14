@@ -87,5 +87,5 @@ type Finding struct {
 // Source yields config versions; implemented by the store.
 type Source interface {
 	Versions(ctx context.Context) ([]Version, error)
-	Watch(ctx context.Context) (<-chan struct{}, error) // fires on NOTIFY config
+	Watch(ctx context.Context) (<-chan struct{}, error) // fires on NOTIFY config; closed once ctx ends and the watch has stopped
 }

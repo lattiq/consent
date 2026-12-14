@@ -5,10 +5,11 @@ rules live in `internal/engine`.
 
 ## Request path
 
-1. `observe` takes a valid inbound `X-Request-Id` or makes one, starts the request span, sets the
-   response headers (`X-Request-Id`, `X-Content-Type-Options`, `Cache-Control: no-store`), turns a
-   panic into a 500 problem, counts the request and writes one access log line (system or subject,
-   route, status, duration; never a principal id).
+1. `observe` takes a valid inbound `X-Request-Id` or makes one, starts the server span named
+   `{method} {http.route}` (the route template, never the URL), sets the response headers
+   (`X-Request-Id`, `X-Content-Type-Options`, `Cache-Control: no-store`), turns a panic into a 500
+   problem, records `http.server.request.duration` and writes one access log line (system or
+   subject, route, status, duration; never a principal id).
 2. `guard` applies the optional per-address rate limit, asks `auth.Authorize` for the caller, bounds the body (1 MiB; 16 MiB for publish and
    verify) and the work (30 s), and renders any error the handler returns.
 3. The handler runs. Writes that take `Idempotency-Key` go through `Server.idempotent`.

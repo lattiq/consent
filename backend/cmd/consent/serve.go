@@ -13,14 +13,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lattiq/consent/backend/internal/api"
 	"github.com/lattiq/consent/backend/internal/auth"
 	"github.com/lattiq/consent/backend/internal/config"
@@ -35,19 +39,20 @@ import (
 // configPoll is how often an instance re-reads the config versions in case a NOTIFY was missed.
 const configPoll = 30 * time.Second
 
-var errShutdownTimeout = errors.New("background jobs did not stop within --shutdown-timeout")
+var errShutdownTimeout = errors.New("requests or background jobs did not stop within --shutdown-timeout")
 
 // serveOptions is the parsed command line of "consent serve".
 type serveOptions struct {
 	addr, metricsAddr, dbURL, replicaURL, signingKeyURI, cfgFile, contentDir string
 	oidc                                                                     *auth.OIDC
-	shutdownTimeout                                                          time.Duration
+	shutdownTimeout, shutdownDelay, dbConnectTimeout                         time.Duration
 	timeouts                                                                 httpTimeouts
 	dbMaxConns                                                               int
 	dbConnMaxLifetime, dbConnMaxIdleTime                                     time.Duration
 	logLevel, logFormat, environment                                         string
 	otlpEndpoint                                                             string
 	traceSampleRatio                                                         float64
+	traceSampleRatioSet                                                      bool // given by flag or CONSENT_TRACE_SAMPLE_RATIO, so it beats OTEL_TRACES_SAMPLER
 	rateLimits                                                               api.RateLimits
 	printConfig                                                              bool
 	resolved                                                                 map[string]string // every flag after environment and command line, for --print-config
@@ -80,17 +85,19 @@ func parseServe(args []string, stderr io.Writer) (*serveOptions, error) {
 		keyFile     = f.str("signing-key-file", "", "path to the PEM signing key; same as --signing-key-uri file://<path>")
 		cfgFile     = f.str("config", "", "fiduciary config file, published on start only if no version exists")
 		contentDir  = f.str("content-dir", "", "shipped content directory; default is the copy in the binary")
-		shutdown    = f.dur("shutdown-timeout", 25*time.Second, "longest wait for requests and jobs to finish after SIGTERM; a fifth of it is kept for closing the database and flushing traces")
+		shutdown    = f.dur("shutdown-timeout", 25*time.Second, "whole budget of a graceful shutdown after SIGTERM or SIGINT; a fifth of it is kept for closing the database and flushing telemetry")
+		shutDelay   = f.dur("shutdown-delay", 0, "after SIGTERM, keep serving this long with /readyz answering 503 so the load balancer stops routing here; below four fifths of --shutdown-timeout")
 		readTO      = f.dur("read-timeout", defaultReadTimeout, "longest time to read a whole request, at least 1s")
 		writeTO     = f.dur("write-timeout", defaultWriteTimeout, "longest time to write a response, at least "+api.RequestTimeout.String()+" (the request deadline)")
 		idleTO      = f.dur("idle-timeout", defaultIdleTimeout, "longest wait for the next request on a kept-alive connection, at least 1s")
+		connectTO   = f.dur("db-connect-timeout", 30*time.Second, "at startup, keep retrying an unreachable database for this long; 0 tries once")
 		maxConns    = f.num("db-max-conns", 0, "connections per Postgres pool, the replica's too; 0 uses the pgx default of max(4, CPUs)")
 		maxLife     = f.dur("db-conn-max-lifetime", 0, "retire a pooled connection after this long; 0 uses the pgx default of 1h")
 		maxIdle     = f.dur("db-conn-max-idle-time", 0, "close a pooled connection idle this long; 0 uses the pgx default of 30m")
 		logLevel    = f.str("log-level", "info", "log level: debug, info, warn or error; debug adds one line per successful request")
 		logFormat   = f.str("log-format", "json", "log format: json or text")
-		environment = f.str("environment", "", "deployment name, such as staging, added to logs and traces")
-		otlp        = f.str("otlp-endpoint", "", "OTLP/HTTP collector URL, such as http://localhost:4318; empty turns tracing off")
+		environment = f.str("environment", "", "deployment name, such as staging: deployment.environment.name on logs, traces and metrics")
+		otlp        = f.str("otlp-endpoint", "", "OTLP collector base URL, such as http://localhost:4318; turns on trace and metric export and wins over OTEL_EXPORTER_OTLP_ENDPOINT")
 		sample      = f.float("trace-sample-ratio", 0.1, "fraction of new traces recorded, 0 to 1; a caller's sampled traceparent is always followed")
 		ipRate      = f.float("rate-limit-ip", 0, "requests per second allowed from one client address before authentication; 0 is off")
 		ipBurst     = f.num("rate-limit-ip-burst", 0, "burst for --rate-limit-ip; default is twice the rate, at least 1")
@@ -112,7 +119,7 @@ func parseServe(args []string, stderr io.Writer) (*serveOptions, error) {
 		*keyURI = "file://" + *keyFile
 	}
 	o := serveOptions{addr: *addr, metricsAddr: *metricsAddr, dbURL: *dbURL, replicaURL: *replicaURL, signingKeyURI: *keyURI,
-		cfgFile: *cfgFile, contentDir: *contentDir, shutdownTimeout: *shutdown,
+		cfgFile: *cfgFile, contentDir: *contentDir, shutdownTimeout: *shutdown, shutdownDelay: *shutDelay, dbConnectTimeout: *connectTO,
 		timeouts:   httpTimeouts{read: *readTO, write: *writeTO, idle: *idleTO},
 		dbMaxConns: *maxConns, dbConnMaxLifetime: *maxLife, dbConnMaxIdleTime: *maxIdle,
 		logLevel: *logLevel, logFormat: *logFormat, environment: *environment,
@@ -129,6 +136,8 @@ func parseServe(args []string, stderr io.Writer) (*serveOptions, error) {
 			return nil, fmt.Errorf("--oidc-issuer: %w (set --oidc-audience)", err)
 		}
 	}
+	_, o.traceSampleRatioSet = os.LookupEnv(envName("trace-sample-ratio"))
+	f.Visit(func(fl *flag.Flag) { o.traceSampleRatioSet = o.traceSampleRatioSet || fl.Name == "trace-sample-ratio" })
 	o.resolved = map[string]string{}
 	f.VisitAll(func(fl *flag.Flag) { o.resolved[fl.Name] = redact(fl.Name, fl.Value.String()) })
 	o.known = knownEnv(f)
@@ -155,6 +164,10 @@ func (o *serveOptions) validate() error {
 		return fmt.Errorf("--write-timeout %v is below the request deadline %v; responses would be cut off", t.write, api.RequestTimeout)
 	case o.shutdownTimeout <= 0:
 		return errors.New("--shutdown-timeout must be positive")
+	case o.shutdownDelay < 0 || o.shutdownDelay >= o.shutdownTimeout-o.shutdownTimeout/reserveDivisor:
+		return fmt.Errorf("--shutdown-delay %v must be at least 0 and below four fifths of --shutdown-timeout (%v)", o.shutdownDelay, o.shutdownTimeout-o.shutdownTimeout/reserveDivisor)
+	case o.dbConnectTimeout < 0:
+		return errors.New("--db-connect-timeout cannot be negative")
 	case o.dbMaxConns < 0 || o.dbConnMaxLifetime < 0 || o.dbConnMaxIdleTime < 0:
 		return errors.New("--db-max-conns, --db-conn-max-lifetime and --db-conn-max-idle-time cannot be negative")
 	case o.rateLimits.IP.Rate < 0 || o.rateLimits.Caller.Rate < 0:
@@ -245,9 +258,19 @@ type app struct {
 	srv     *api.Server
 	runner  *jobs.Runner
 	log     *slog.Logger
+	tel     *obs.Telemetry
+	// bg is the context of the background work (config watch and poll, jobs). It outlives the
+	// signal so requests in flight keep fresh config; the jobs phase of shutdown cancels it.
+	bg     context.Context
+	stopBG context.CancelFunc
+	// exit ends the process when a second signal arrives during shutdown; os.Exit by default.
+	exit func(code int)
 }
 
-func openApp(ctx context.Context, o *serveOptions, log *slog.Logger) (*app, error) {
+// openApp loads the signing key and content, connects to Postgres (retrying while it is
+// unreachable), checks the schema and the key, loads the config versions and builds the
+// handlers. Nothing listens yet.
+func openApp(ctx context.Context, o *serveOptions, log *slog.Logger, tel *obs.Telemetry) (*app, error) {
 	signer, err := loadSigner(o.signingKeyURI)
 	if err != nil {
 		return nil, err
@@ -256,12 +279,16 @@ func openApp(ctx context.Context, o *serveOptions, log *slog.Logger) (*app, erro
 	if err != nil {
 		return nil, fmt.Errorf("content: %w", err)
 	}
-	pg := postgres.Options{URL: o.dbURL, ReplicaURL: o.replicaURL, MaxConns: o.dbMaxConns,
-		MaxConnLifetime: o.dbConnMaxLifetime, MaxConnIdleTime: o.dbConnMaxIdleTime}
-	if o.otlpEndpoint != "" {
-		pg.Tracer = obs.PGXTracer{}
+	tracers := map[string]*obs.PGXTracer{}
+	for _, pool := range []string{"primary", "replica"} {
+		if tracers[pool], err = obs.NewPGXTracer(tel.MeterProvider(), pool); err != nil {
+			return nil, err
+		}
 	}
-	st, err := postgres.Open(ctx, pg)
+	pg := postgres.Options{URL: o.dbURL, ReplicaURL: o.replicaURL, MaxConns: o.dbMaxConns,
+		MaxConnLifetime: o.dbConnMaxLifetime, MaxConnIdleTime: o.dbConnMaxIdleTime,
+		Tracer: func(pool string) pgx.QueryTracer { return tracers[pool] }}
+	st, err := connectStore(ctx, pg, o.dbConnectTimeout, log)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
@@ -269,30 +296,70 @@ func openApp(ctx context.Context, o *serveOptions, log *slog.Logger) (*app, erro
 		st.Close()
 		return nil, err
 	}
-	src := &countingSource{Source: st}
-	history, err := config.NewHistory(ctx, src)
-	if err != nil {
+	bg, stopBG := context.WithCancel(context.WithoutCancel(ctx))
+	fail := func(err error) (*app, error) {
+		stopBG()
 		st.Close()
-		return nil, fmt.Errorf("load config versions: %w", err)
+		return nil, err
 	}
-	metrics := api.NewMetrics(history, st)
+	src := &countingSource{Source: st}
+	history, err := config.NewHistory(bg, src)
+	if err != nil {
+		return fail(fmt.Errorf("load config versions: %w", err))
+	}
+	metrics, err := api.NewMetrics(tel, history, st)
+	if err != nil {
+		return fail(fmt.Errorf("metrics: %w", err))
+	}
 	src.onError = metrics.ConfigReloadFailed
 	eng := &engine.Engine{Store: st, Config: history, Signer: signer, Labels: content.Labels}
 	if o.cfgFile != "" && history.Current() == nil {
 		if err := bootstrap(ctx, eng, o.cfgFile, content, log); err != nil {
-			st.Close()
-			return nil, err
+			return fail(err)
 		}
 	}
 	return &app{
-		st: st, history: history, src: src, log: log,
+		st: st, history: history, src: src, log: log, tel: tel, bg: bg, stopBG: stopBG, exit: os.Exit,
 		srv: &api.Server{Engine: eng, Store: st, Auth: &auth.Authenticator{Keys: st, OIDC: o.oidc}, Metrics: metrics, Log: log,
 			Version: version, RateLimits: o.rateLimits},
 		runner: &jobs.Runner{Store: st, Engine: eng, Recorder: metrics, Log: log},
 	}, nil
 }
 
+// Backoff between connection attempts at startup.
+const (
+	connectBackoffMin = 500 * time.Millisecond
+	connectBackoffMax = 5 * time.Second
+)
+
+// connectStore opens the store, retrying with exponential backoff for up to wait while Postgres is
+// unreachable, so instances started together with their database come up without a crash loop.
+// Schema and credential errors are not retried. ctx ending (a signal) stops the retries.
+func connectStore(ctx context.Context, o postgres.Options, wait time.Duration, log *slog.Logger) (store.Store, error) {
+	deadline := time.Now().Add(wait)
+	backoff := connectBackoffMin
+	for attempt := 1; ; attempt++ {
+		st, err := postgres.Open(ctx, o)
+		if err == nil || !errors.Is(err, postgres.ErrUnreachable) || ctx.Err() != nil {
+			return st, err
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, fmt.Errorf("gave up after %d attempt(s) in %v (--db-connect-timeout): %w", attempt, wait, err)
+		}
+		pause := min(backoff, left)
+		log.WarnContext(ctx, "serve database unreachable, retrying", "attempt", attempt, "retry_in", pause, "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pause):
+		}
+		backoff = min(2*backoff, connectBackoffMax)
+	}
+}
+
 func serve(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	started := time.Now()
 	o, err := parseServe(args, stderr)
 	if err != nil {
 		return err
@@ -300,24 +367,29 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if o.printConfig {
 		return printConfig(stdout, o)
 	}
-	log, err := obs.NewLogger(stdout, obs.LogOptions{Level: o.logLevel, Format: o.logFormat, Service: "consent", Version: version, Environment: o.environment})
+	res, err := obs.NewResource(ctx, obs.ResourceOptions{Service: "consent", Version: version, Environment: o.environment})
+	if err != nil {
+		return err
+	}
+	service, ver, env := obs.Identity(res)
+	log, err := obs.NewLogger(stdout, obs.LogOptions{Level: o.logLevel, Format: o.logFormat, Service: service, Version: ver, Environment: env})
 	if err != nil {
 		return err
 	}
 	warnUnknownEnv(ctx, log, os.Environ(), o.known)
-	flush, err := obs.SetupTracing(ctx, obs.TraceOptions{Endpoint: o.otlpEndpoint, SampleRatio: o.traceSampleRatio,
-		Service: "consent", Version: version, Environment: o.environment, Log: log})
+	tel, err := obs.Setup(ctx, obs.Options{Resource: res, OTLPEndpoint: o.otlpEndpoint, SampleRatio: o.traceSampleRatio,
+		SampleRatioSet: o.traceSampleRatioSet, Log: log})
 	if err != nil {
 		return err
 	}
-	a, err := openApp(ctx, o, log)
+	a, err := openApp(ctx, o, log, tel)
 	if err != nil {
-		_ = flush(ctx)
+		flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.shutdownTimeout/reserveDivisor)
+		defer cancel()
+		_ = tel.Shutdown(flush)
 		return err
 	}
-	err = a.run(ctx, o)
-	a.teardown(o.shutdownTimeout/reserveDivisor, flush)
-	return err
+	return a.run(ctx, o, started)
 }
 
 // printConfig writes the resolved settings as JSON.
@@ -327,78 +399,181 @@ func printConfig(w io.Writer, o *serveOptions) error {
 	return enc.Encode(o.resolved)
 }
 
-// reserveDivisor sets the share of --shutdown-timeout kept for teardown: one fifth. Draining
-// requests and jobs may take the other four fifths, but never the time to flush traces and
-// close the database.
+// reserveDivisor sets the share of --shutdown-timeout kept for closing the database and
+// flushing telemetry: one fifth. Draining requests and jobs may take the other four fifths.
 const reserveDivisor = 5
 
-// teardown flushes traces and closes the store within one shared budget, so a slow drain cannot
-// starve them and the process never outlives --shutdown-timeout. A job still holding a
-// connection can make Close wait, so it runs beside the timer and the process moves on when the
-// budget is spent.
-func (a *app) teardown(budget time.Duration, flushTraces func(context.Context) error) {
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
-	if err := flushTraces(ctx); err != nil {
-		a.log.WarnContext(ctx, "serve trace flush errored", "error", err)
-	}
-	closed := make(chan struct{})
-	go func() {
-		a.st.Close()
-		close(closed)
-	}()
-	select {
-	case <-closed:
-	case <-ctx.Done():
-		a.log.WarnContext(ctx, "serve store close timed out", "budget", budget)
-	}
-}
-
-// run serves until ctx ends or a listener fails, then stops the listeners and the jobs within
-// four fifths of o.shutdownTimeout.
-func (a *app) run(ctx context.Context, o *serveOptions) error {
-	jobsCtx, stopJobs := context.WithCancel(ctx)
-	defer stopJobs()
-	drain := o.shutdownTimeout - o.shutdownTimeout/reserveDivisor
+// run starts the background work and both listeners, serves until ctx ends (SIGINT or SIGTERM)
+// or a listener fails, then shuts down. A second signal during shutdown exits at once.
+func (a *app) run(ctx context.Context, o *serveOptions, started time.Time) error {
 	var wg sync.WaitGroup
-	wg.Go(func() { a.supervise(jobsCtx, "config poller", func() { pollConfig(jobsCtx, a.history, a.src, a.log) }) })
+	wg.Go(func() { a.supervise(a.bg, "config poller", func() { pollConfig(a.bg, a.history, a.src, a.log) }) })
 	wg.Go(func() {
-		a.supervise(jobsCtx, "job runner", func() {
-			if err := a.runner.Run(jobsCtx); err != nil {
-				a.log.ErrorContext(jobsCtx, "jobs.Runner Run errored", "error", err)
+		a.supervise(a.bg, "job runner", func() {
+			if err := a.runner.Run(a.bg); err != nil {
+				a.log.ErrorContext(a.bg, "jobs.Runner Run errored", "error", err)
 			}
 		})
 	})
-
-	apiSrv := newHTTPServer(o.addr, a.srv.Handler(), o.timeouts)
-	adminSrv := newHTTPServer(o.metricsAddr, a.srv.AdminHandler(), o.timeouts)
-	errc := make(chan error, 2)
-	for _, s := range []*http.Server{apiSrv, adminSrv} {
+	plan := shutdownPlan{timeout: o.shutdownTimeout, delay: o.shutdownDelay}
+	servers := []*http.Server{newHTTPServer(o.addr, a.srv.Handler(), o.timeouts), newHTTPServer(o.metricsAddr, a.srv.AdminHandler(), o.timeouts)}
+	errc := make(chan error, len(servers))
+	for i, s := range servers {
 		ln, err := net.Listen("tcp", s.Addr)
 		if err != nil {
-			stopJobs()
-			stopAll(drain, &wg, apiSrv, adminSrv)
-			return err
+			plan.delay = 0
+			return errors.Join(err, a.shutdown(plan, servers[:i], &wg))
 		}
 		go func() { errc <- s.Serve(ln) }()
 	}
+	tracing, traceProto := a.tel.Tracing()
+	push, pushProto := a.tel.MetricsPush()
 	a.log.InfoContext(ctx, "serve listening", "addr", o.addr, "metrics_addr", o.metricsAddr, "config_version", configVersion(a.history),
-		"oidc", o.oidc != nil, "tracing", o.otlpEndpoint != "", "rate_limit", o.rateLimits.IP.Rate > 0 || o.rateLimits.Caller.Rate > 0)
+		"oidc", o.oidc != nil, "tracing", tracing, "trace_protocol", traceProto, "metrics_push", push, "metrics_protocol", pushProto,
+		"rate_limit", o.rateLimits.IP.Rate > 0 || o.rateLimits.Caller.Rate > 0, "startup", time.Since(started))
 
-	var err error
+	var cause error
 	select {
-	case err = <-errc:
+	case cause = <-errc:
+		plan.delay = 0 // a listener died: nothing to drain towards
+		a.log.ErrorContext(ctx, "serve listener failed", "error", cause)
 	case <-ctx.Done():
 	}
-	a.log.InfoContext(ctx, "serve shutting down")
-	stopJobs()
-	if !stopAll(drain, &wg, apiSrv, adminSrv) {
+	stopWatch := a.exitOnSecondSignal()
+	defer stopWatch()
+	return errors.Join(cause, a.shutdown(plan, servers, &wg))
+}
+
+// exitOnSecondSignal makes a further SIGINT or SIGTERM end the process at once, for an operator
+// who does not want to wait for the drain. It returns the function that stops watching.
+func (a *app) exitOnSecondSignal() (stop func()) {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case s := <-sig:
+			a.log.ErrorContext(context.Background(), "serve second signal, exiting without finishing shutdown", "signal", s.String())
+			a.exit(1)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(sig)
+		close(done)
+	}
+}
+
+// shutdownPlan is the budget of a graceful shutdown.
+type shutdownPlan struct {
+	timeout time.Duration // --shutdown-timeout: the whole sequence
+	delay   time.Duration // --shutdown-delay: keep serving while the load balancer sees 503
+}
+
+// shutdownPhase is one step of the shutdown sequence, bounded by its deadline.
+type shutdownPhase struct {
+	name     string
+	deadline time.Time
+	run      func(ctx context.Context) error
+}
+
+// shutdown stops the instance in order, all within plan.timeout:
+//
+//  1. readiness: /readyz answers 503, so the load balancer stops routing new requests here;
+//  2. delay: keep serving for plan.delay while the load balancer notices;
+//  3. http: stop accepting connections and let requests in flight finish;
+//  4. jobs: stop the job runner (releasing the leader lock) and the config watch and poll;
+//  5. database: close the pools;
+//  6. telemetry: flush and stop the tracer and meter providers, last so the earlier phases are recorded.
+//
+// Phases 1 to 4 share four fifths of the budget; the database and telemetry get the last fifth
+// between them, so a slow drain never stops the flush. Each phase is logged with its duration.
+// It reports errShutdownTimeout when requests or jobs did not stop in time.
+func (a *app) shutdown(plan shutdownPlan, servers []*http.Server, wg *sync.WaitGroup) error {
+	start := time.Now()
+	end := start.Add(plan.timeout)
+	drainEnd := end.Add(-plan.timeout / reserveDivisor)
+	dbEnd := drainEnd.Add(plan.timeout / reserveDivisor / 2)
+	a.log.InfoContext(context.Background(), "serve shutdown started", "timeout", plan.timeout, "delay", plan.delay)
+	var timedOut bool
+	phases := []shutdownPhase{
+		{"readiness", drainEnd, func(context.Context) error { a.srv.Drain(); return nil }},
+		{"delay", drainEnd, func(ctx context.Context) error {
+			if plan.delay <= 0 {
+				return nil
+			}
+			select {
+			case <-time.After(plan.delay):
+			case <-ctx.Done():
+			}
+			return nil
+		}},
+		{"http", drainEnd, func(ctx context.Context) error {
+			var sw sync.WaitGroup
+			var late atomic.Bool
+			for _, s := range servers {
+				sw.Go(func() {
+					if s.Shutdown(ctx) != nil {
+						late.Store(true)
+						_ = s.Close()
+					}
+				})
+			}
+			sw.Wait()
+			if late.Load() {
+				timedOut = true
+				return errors.New("requests still in flight were cut off")
+			}
+			return nil
+		}},
+		{"jobs", drainEnd, func(ctx context.Context) error {
+			a.stopBG()
+			if !waitFor(ctx, func() { wg.Wait(); <-a.history.Stopped() }) {
+				timedOut = true
+				return errors.New("background jobs still running")
+			}
+			return nil
+		}},
+		{"database", dbEnd, func(ctx context.Context) error {
+			if !waitFor(ctx, a.st.Close) {
+				return errors.New("pool close timed out; a connection is still in use")
+			}
+			return nil
+		}},
+		{"telemetry", end, a.tel.Shutdown},
+	}
+	for _, p := range phases {
+		ctx, cancel := context.WithDeadline(context.Background(), p.deadline)
+		began := time.Now()
+		err := p.run(ctx)
+		cancel()
+		if err != nil {
+			a.log.WarnContext(ctx, "serve shutdown phase errored", "phase", p.name, "took", time.Since(began), "error", err)
+			continue
+		}
+		a.log.InfoContext(ctx, "serve shutdown phase completed", "phase", p.name, "took", time.Since(began))
+	}
+	a.log.InfoContext(context.Background(), "serve stopped", "took", time.Since(start))
+	if timedOut {
 		return errShutdownTimeout
 	}
-	if errors.Is(err, http.ErrServerClosed) {
-		err = nil
+	return nil
+}
+
+// waitFor runs fn in its own goroutine and reports whether it returned before ctx ended. When it
+// did not, fn keeps running and the caller moves on: the process is about to exit.
+func waitFor(ctx context.Context, fn func()) bool {
+	done := make(chan struct{})
+	go func() {
+		fn()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
 	}
-	return err
 }
 
 // supervise runs fn, and runs it again after a pause if it panics, so a bug in one background
@@ -437,33 +612,6 @@ func newHTTPServer(addr string, h http.Handler, t httpTimeouts) *http.Server {
 		WriteTimeout:      t.write,
 		IdleTimeout:       t.idle,
 		MaxHeaderBytes:    32 << 10,
-	}
-}
-
-// stopAll drains in-flight requests, closes whatever is left, and waits for wg, all within
-// timeout. It reports whether everything stopped in time.
-func stopAll(timeout time.Duration, wg *sync.WaitGroup, servers ...*http.Server) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		var sw sync.WaitGroup
-		for _, s := range servers {
-			sw.Go(func() {
-				if s.Shutdown(ctx) != nil {
-					_ = s.Close()
-				}
-			})
-		}
-		sw.Wait()
-		wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 

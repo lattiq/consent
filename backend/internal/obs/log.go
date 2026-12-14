@@ -89,9 +89,9 @@ func NewLogger(w io.Writer, o LogOptions) (*slog.Logger, error) {
 	default:
 		return nil, fmt.Errorf("unknown log format %q (want json or text)", o.Format)
 	}
-	attrs := []slog.Attr{slog.String("service", o.Service), slog.String("version", o.Version)}
+	attrs := []slog.Attr{slog.String("service.name", o.Service), slog.String("service.version", o.Version)}
 	if o.Environment != "" {
-		attrs = append(attrs, slog.String("environment", o.Environment))
+		attrs = append(attrs, slog.String("deployment.environment.name", o.Environment))
 	}
 	return slog.New(Handler{h.WithAttrs(attrs)}), nil
 }

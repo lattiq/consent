@@ -38,7 +38,7 @@ var ErrSchemaBehind = errors.New("postgres: database schema is behind this binar
 // Migrate applies pending migrations, grants appRole its privileges (never UPDATE,
 // DELETE or TRUNCATE on events and feed), and returns the resulting schema version.
 func Migrate(ctx context.Context, url, appRole string) (int, error) {
-	pool, err := connect(ctx, url, Options{MaxConns: 2})
+	pool, err := connect(ctx, url, "primary", Options{MaxConns: 2})
 	if err != nil {
 		return 0, err
 	}

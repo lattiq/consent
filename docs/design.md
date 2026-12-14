@@ -614,7 +614,35 @@ Benchmark publishes: single check p50/p99, 100x5 batch p99, capture p99, feed re
 
 ## 18. Observability
 
-`GET /healthz` (process up) and `GET /readyz` (database reachable, config loaded, signing key loaded) are served on the API listener without auth; they carry no data. `GET /metrics` (Prometheus text) is served only on the admin listener, `--metrics-addr` (default `127.0.0.1:9090`), never on the API port, because metric labels name systems and reveal volumes. Metrics: `consent_http_requests_total{route,status}`, `consent_http_duration_seconds{route}`, `consent_checks_total{valid,reason}`, `consent_events_total{type}`, `consent_feed_head`, `consent_feed_lag{system}`, `consent_unacked_stops{system}`, `consent_job_runs_total{job,result}`, `consent_job_duration_seconds{job}`, `consent_leader` (0 or 1), `consent_config_version`. `consent_db_pool_connections{pool,state}`, `consent_db_pool_max_connections{pool}`, `consent_db_pool_empty_acquires_total{pool}` and `consent_db_pool_acquire_wait_seconds_total{pool}` show the connection pools. Logs are `log/slog` to stdout, JSON or text, with `service`, `version`, `request_id` and (when tracing is on) `trace_id` and `span_id` on every record; the access line is Debug for 2xx, 3xx and 404, Warn for other 4xx and Error for 5xx, with a `request` group (`method`, `route`, `status`, `system` or `subject`) and a `duration`. Never a principal id at info level. Traces are opt-in (`--otlp-endpoint`): OTLP/HTTP spans for each request, capture, check, feed read, job run and query, with the route name but not the URL and the statement but not its arguments. The evidence chain does not depend on tracing or on logs.
+`GET /healthz` (process up) and `GET /readyz` (database reachable, config loaded, signing key loaded, not shutting down) are served on the API listener without auth; they carry no data.
+
+All three signals use OpenTelemetry ([ADR 0013](adr/0013-opentelemetry-metrics.md)), with one resource on each: `service.name` (`consent`, or `OTEL_SERVICE_NAME`), `service.version`, `deployment.environment.name` (`--environment`), the SDK and host attributes, and anything in `OTEL_RESOURCE_ATTRIBUTES`. Names follow the OpenTelemetry semantic conventions; the server's own instruments are under `consent.*`.
+
+Metrics are made with the OpenTelemetry metrics API only. They are always collected and served as Prometheus text at `GET /metrics` on the admin listener, `--metrics-addr` (default `127.0.0.1:9090`), never on the API port, because labels name systems and reveal volumes. With an OTLP endpoint they are also pushed. Instruments, with their Prometheus names:
+
+| Instrument | Prometheus name | Attributes |
+| --- | --- | --- |
+| `http.server.request.duration` (s) | `http_server_request_duration_seconds` | `http.request.method`, `http.route` (the path template), `http.response.status_code`, `url.scheme`, `network.protocol.version`, `error.type` on 5xx |
+| `http.server.active_requests` | `http_server_active_requests` | `http.request.method`, `url.scheme` |
+| `db.client.operation.duration` (s) | `db_client_operation_duration_seconds` | `db.system.name`, `db.operation.name`, `db.collection.name`, `db.response.status_code` and `error.type` on failure |
+| `db.client.connection.count`, `.max`, `.timeouts`, `.wait_time` (s) | `db_client_connection_count`, `_max`, `_timeouts_total`, `_wait_time_seconds` | `db.client.connection.pool.name` (`primary`, `replica`), `db.client.connection.state` (`idle`, `used`) on count |
+| `consent.checks` | `consent_checks_total` | `consent.check.valid`, `consent.check.reason` |
+| `consent.events` | `consent_events_total` | `consent.event.type` |
+| `consent.job.duration` (s) | `consent_job_duration_seconds` | `consent.job.name`, `error.type` on failure |
+| `consent.leader` | `consent_leader` | 0 or 1 |
+| `consent.config.version` | `consent_config_version` | |
+| `consent.config.reload.errors` | `consent_config_reload_errors_total` | |
+| `consent.feed.head` | `consent_feed_head` | |
+| `consent.feed.lag`, `consent.unacked_stops` | `consent_feed_lag`, `consent_unacked_stops` | `consent.system` |
+| `go.*` runtime metrics | `go_*` | |
+
+Attributes are enums, route templates and config ids. No metric carries a principal id, a URL or a client-chosen string: unknown methods become `_OTHER`, and unmatched paths have no `http.route`.
+
+Logs are `log/slog` to stdout, JSON or text, the only log sink. Every record has `service.name`, `service.version` and `deployment.environment.name`, and, while handling a request, `request_id` and (when a trace is active) `trace_id` and `span_id`. The access line is Debug for 2xx, 3xx and 404, Warn for other 4xx and Error for 5xx, with `http.request.method`, `http.route`, `http.response.status_code`, `consent.operation`, `consent.system` or `user.id` (the staff subject) and `http.server.request.duration`. Never a principal id at info level.
+
+Traces are opt-in: on when `--otlp-endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` (or the traces variant) is set. Spans: one server span per request named `{method} {http.route}` with the attributes above plus `server.address`, `server.port` and `consent.operation`; `engine.Capture`, `engine.Check`, `engine.Feed`; `jobs.<name>` per job run; one client span per query named by operation and table (`SELECT consents`), with `db.query.text` but never the arguments, and one per batch (`BATCH`). W3C `traceparent` and `baggage` are honoured. OTLP goes over http/protobuf (default) or gRPC. Exporter failures drop data and are logged at most once a minute. The evidence chain does not depend on telemetry or on logs.
+
+Lifecycle. `serve` starts in this order: flags, resource and logger, telemetry, the signing key file, the database (retried with backoff for `--db-connect-timeout` while unreachable, never on schema or credential errors), the schema check, the key registration check, the config versions, then the listeners. On SIGINT or SIGTERM it shuts down in phases, each logged with its duration: readiness turns 503; it keeps serving for `--shutdown-delay`; the listeners stop and requests in flight finish; the job runner stops and releases the leader lock, and the config watch and poll stop; the pools close; the tracer and meter providers flush last. Draining gets four fifths of `--shutdown-timeout` and closing gets the last fifth. A second signal exits at once.
 
 ## 19. Upgrade and migration policy
 
@@ -635,8 +663,10 @@ Runtime modules allowed, with reason. Everything else is stdlib.
 | `github.com/coreos/go-oidc/v3` | JWT and JWKS verification is security-critical; a reviewed library over bespoke parsing |
 | `github.com/goccy/go-yaml` | config files; maintained, no cgo |
 | `github.com/santhosh-tekuri/jsonschema/v6` | JSON Schema 2020-12 for config shape errors with paths; semantic rules stay in Go |
-| `github.com/prometheus/client_golang` | the exposition format operators expect |
-| `go.opentelemetry.io/otel`, `otel/sdk`, `otel/exporters/otlp/otlptrace/otlptracehttp` | opt-in tracing (off by default). The API, the span processor and the OTLP wire format are not worth rewriting, and operators expect W3C trace context and OTLP. The sub-modules that come with them (`otel/trace`, `otel/metric`, `otel/log`, `proto/otlp`, gRPC and protobuf) are transitive. `otelhttp` and `otelpgx` are not used: one would record the URL, which holds principal ids, and the pgx tracer is a 30-line interface in `backend/internal/obs` |
+| `go.opentelemetry.io/otel`, `otel/metric`, `otel/trace`, `otel/sdk`, `otel/sdk/metric` (v1.48.0) | the one instrumentation API for traces and metrics, and the SDK behind it: providers, batching, sampling, histogram aggregation, the resource and the standard `OTEL_*` variables. These are specified behaviours operators rely on, not worth rewriting ([ADR 0013](adr/0013-opentelemetry-metrics.md)). `otelhttp` and `otelpgx` are not used: the first records the URL, which holds principal ids, and the HTTP and pgx instrumentation in `backend/internal/obs` is small and follows the conventions directly |
+| `go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp`, `otlptracegrpc`, `otlpmetric/otlpmetrichttp`, `otlpmetricgrpc` (v1.48.0) | the OTLP wire format and its retry and endpoint rules, over http/protobuf and gRPC. gRPC costs two small modules: the gRPC library was already linked through the HTTP exporter |
+| `go.opentelemetry.io/otel/exporters/prometheus` (v0.70.0) | serves the OpenTelemetry instruments as Prometheus text on the admin listener, with the standard name translation. It brings `github.com/prometheus/client_golang`, which the server uses only for the scrape handler, never for instruments |
+| `go.opentelemetry.io/contrib/instrumentation/runtime` (v0.73.0) | the `go.*` runtime metrics of the semantic conventions, read from `runtime/metrics`; replaces the Prometheus Go collector |
 | `golang.org/x/time/rate` | the token bucket for the opt-in rate limiter; correct under concurrency and 300 lines we do not need to own |
 
 Test only: `github.com/fergusstrange/embedded-postgres` (no Docker on dev boxes). Written in-house because they are small and must be exact: JCS (RFC 8785, restricted value set), detached JWS, UUIDv7, placeholder rendering, HTTP routing (`net/http` patterns), CLI (`flag`).
@@ -650,7 +680,7 @@ backend/internal/config              file loading, validation, rendering, bundle
 backend/internal/notice              placeholder rendering, normalisation, hash
 backend/internal/jcs                 RFC 8785 canonicalisation for the restricted value set
 backend/internal/sign                Signer interface, Ed25519 detached JWS, JWKS with key validity, key URIs
-backend/internal/obs                 slog handler with request and trace ids; opt-in OpenTelemetry setup and pgx tracer
+backend/internal/obs                 slog handler with request and trace ids; OpenTelemetry resource, providers and exporters; HTTP server and pgx instrumentation
 backend/internal/engine              capture, check, artefact, feed filtering; depends on store.Store
 backend/internal/store               Store interface and row types
 backend/internal/store/postgres      pgx implementation, embedded migrations

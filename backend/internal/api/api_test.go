@@ -726,21 +726,38 @@ func TestHealthReadyMetrics(t *testing.T) {
 	resp.Body.Close()
 	text := string(body)
 	for _, want := range []string{
-		`consent_http_requests_total{route="check",status="200"} 1`,
-		`consent_http_requests_total{route="capture",status="201"}`,
-		`consent_http_duration_seconds_bucket{route="check"`,
-		`consent_checks_total{reason="",valid="true"} 1`,
-		`consent_events_total{type="given"} 1`,
+		`http_server_request_duration_seconds_count{http_request_method="POST",http_response_status_code="200",http_route="/v1/checks",network_protocol_version="1.1",url_scheme="http"} 1`,
+		`http_server_request_duration_seconds_count{http_request_method="POST",http_response_status_code="201",http_route="/v1/captures"`,
+		`http_server_request_duration_seconds_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/checks",network_protocol_version="1.1",url_scheme="http",le="0.025"}`,
+		`http_server_active_requests{http_request_method="POST",url_scheme="http"} 0`,
+		`consent_checks_total{consent_check_valid="true"} 1`,
+		`consent_events_total{consent_event_type="given"} 1`,
 		`consent_config_version 1`,
 		`consent_feed_head 0`,
-		`consent_feed_lag{system="sms-campaigns"}`,
-		`consent_unacked_stops{system="sms-campaigns"} 0`,
+		`consent_feed_lag{consent_system="sms-campaigns"}`,
+		`consent_unacked_stops{consent_system="sms-campaigns"} 0`,
 		`consent_leader 0`,
 		`consent_config_reload_errors_total 0`,
+		`go_goroutine_count`,
+		`target_info{`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics lack %s", want)
 		}
+	}
+}
+
+func TestDrainFlipsReadiness(t *testing.T) {
+	e := newMemEnv(t)
+	if r := e.call("GET", "/readyz", "", nil); r.status != 200 {
+		t.Fatalf("readyz before drain: %d %q", r.status, r.body)
+	}
+	e.server.Drain()
+	if r := e.call("GET", "/readyz", "", nil); r.status != 503 || string(r.body) != "shutting down" {
+		t.Errorf("readyz after drain: %d %q", r.status, r.body)
+	}
+	if r := e.call("GET", "/healthz", "", nil); r.status != 200 {
+		t.Errorf("healthz after drain: %d, want 200: the process is still alive", r.status)
 	}
 }
 
@@ -773,7 +790,8 @@ func TestLogsCarryNoPrincipal(t *testing.T) {
 	if secret := token[strings.LastIndex(token, "_")+1:]; strings.Contains(line, secret) {
 		t.Errorf("API key secret in the log: %s", line)
 	}
-	for _, want := range []string{`"request_id"`, `"system":"sms-campaigns"`, `"route":"check"`, `"status":200`, `"duration"`} {
+	for _, want := range []string{`"request_id"`, `"consent.system":"sms-campaigns"`, `"http.route":"/v1/checks"`, `"consent.operation":"check"`,
+		`"http.request.method":"POST"`, `"http.response.status_code":200`, `"http.server.request.duration"`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("log line lacks %s: %s", want, line)
 		}

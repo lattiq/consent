@@ -21,7 +21,7 @@ func TestOpenAppliesPoolOptionsToBothPools(t *testing.T) {
 	url := dbURL(createDB(t, false))
 	tr := &countingTracer{}
 	st, err := Open(context.Background(), Options{URL: url, ReplicaURL: url, MaxConns: 7,
-		MaxConnLifetime: 20 * time.Minute, MaxConnIdleTime: 3 * time.Minute, Tracer: tr})
+		MaxConnLifetime: 20 * time.Minute, MaxConnIdleTime: 3 * time.Minute, Tracer: func(string) pgx.QueryTracer { return tr }})
 	if err != nil {
 		t.Fatal(err)
 	}

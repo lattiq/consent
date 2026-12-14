@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lattiq/consent/backend/internal/auth"
@@ -57,6 +59,7 @@ type Server struct {
 
 	lims     *limits
 	limsOnce sync.Once
+	draining atomic.Bool
 }
 
 // handler is one operation: it writes its success response, or returns the error to render.
@@ -99,12 +102,12 @@ func (s *Server) Handler() http.Handler {
 		{"GET /v1/stats", "getStats", MaxBody, access{nil, complianceRO}, s.getStats},
 		{"GET /v1/systems", "listSystems", MaxBody, access{nil, complianceRO}, s.listSystems},
 	} {
-		mux.Handle(rt.pattern, s.observe(rt.name, s.guard(rt.who, rt.body, rt.h)))
+		mux.Handle(rt.pattern, s.observe(routeOf(rt.pattern), rt.name, s.guard(rt.who, rt.body, rt.h)))
 	}
-	mux.Handle("GET /v1/jwks", s.observe("getJWKS", http.HandlerFunc(s.getJWKS)))
-	mux.Handle("GET /healthz", s.observe("health", http.HandlerFunc(s.health)))
-	mux.Handle("GET /readyz", s.observe("ready", http.HandlerFunc(s.ready)))
-	mux.Handle("/", s.observe("unmatched", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /v1/jwks", s.observe("/v1/jwks", "getJWKS", http.HandlerFunc(s.getJWKS)))
+	mux.Handle("GET /healthz", s.observe("/healthz", "health", http.HandlerFunc(s.health)))
+	mux.Handle("GET /readyz", s.observe("/readyz", "ready", http.HandlerFunc(s.ready)))
+	mux.Handle("/", s.observe("", "unmatched", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, newProblem(http.StatusNotFound, ProblemNotFound, "no such route"))
 	})))
 	return mux
@@ -185,10 +188,21 @@ func validRequestID(id string) bool {
 	return true
 }
 
+// routeOf returns the path template of a ServeMux pattern: "GET /v1/principals/{principal}"
+// gives "/v1/principals/{principal}". It is the http.route of spans, metrics and logs.
+func routeOf(pattern string) string {
+	if _, path, ok := strings.Cut(pattern, " "); ok {
+		return path
+	}
+	return pattern
+}
+
 // observe assigns the request id (a valid inbound X-Request-Id wins), sets the API response
-// headers, turns a handler panic into a problem+json 500, records metrics and writes one access
-// log line: Debug for 2xx and 3xx, Warn for 4xx other than 404, Error for 5xx.
-func (s *Server) observe(route string, next http.Handler) http.Handler {
+// headers, turns a handler panic into a problem+json 500, records the server span and the HTTP
+// metrics and writes one access log line: Debug for 2xx and 3xx, Warn for 4xx other than 404,
+// Error for 5xx. route is the path template ("" when no route matched) and operation the
+// OpenAPI operation id; the raw URL, which holds principal ids, is never recorded.
+func (s *Server) observe(route, operation string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		info := &reqInfo{}
@@ -200,16 +214,16 @@ func (s *Server) observe(route string, next http.Handler) http.Handler {
 		h.Set("X-Request-Id", id)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
-		ctx, span := obs.StartRequest(r.Context(), r.Header, r.Method, route)
+		ctx, sr := s.Metrics.httpServer().Begin(r, route, operation)
 		ctx = obs.WithRequestID(context.WithValue(ctx, ctxKey{}, info), id)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
 			p := recover()
 			if p != nil {
-				s.panicked(ctx, rec, route, p)
+				s.panicked(ctx, rec, route, operation, p)
 			}
-			obs.EndRequest(span, rec.status)
-			s.accessLog(ctx, r, rec.status, route, time.Since(start), info)
+			sr.End(ctx, rec.status)
+			s.accessLog(ctx, r, rec.status, route, operation, time.Since(start), info)
 			if p == http.ErrAbortHandler {
 				panic(p) // the server's own signal to drop the connection quietly
 			}
@@ -221,27 +235,32 @@ func (s *Server) observe(route string, next http.Handler) http.Handler {
 // panicked answers a recovered handler panic with a 500 problem, if nothing was sent yet.
 // http.ErrAbortHandler is deliberate: it is neither logged as an error nor counted as a 500, and
 // the caller re-raises it.
-func (s *Server) panicked(ctx context.Context, rec *statusRecorder, route string, p any) {
+func (s *Server) panicked(ctx context.Context, rec *statusRecorder, route, operation string, p any) {
 	if p != http.ErrAbortHandler {
 		rec.status = http.StatusInternalServerError
-		s.log().ErrorContext(ctx, "api.Server handler panicked", "route", route, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		s.log().ErrorContext(ctx, "api.Server handler panicked", "http.route", route, "consent.operation", operation,
+			"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 		if !rec.wrote {
 			writeProblem(rec, newProblem(http.StatusInternalServerError, ProblemInternal, "internal error"))
 		}
 	}
 }
 
-func (s *Server) accessLog(ctx context.Context, r *http.Request, status int, route string, took time.Duration, info *reqInfo) {
-	if s.Metrics != nil {
-		s.Metrics.request(route, status, took)
+// accessLog writes the request line with the OpenTelemetry HTTP attribute names. It names the
+// calling system or staff subject, never a principal id.
+func (s *Server) accessLog(ctx context.Context, r *http.Request, status int, route, operation string, took time.Duration, info *reqInfo) {
+	attrs := []slog.Attr{slog.String("http.request.method", r.Method)}
+	if route != "" {
+		attrs = append(attrs, slog.String("http.route", route))
 	}
-	req := []any{"method", r.Method, "route", route, "status", status}
+	attrs = append(attrs, slog.Int("http.response.status_code", status), slog.String("consent.operation", operation))
 	switch {
 	case info.system != "":
-		req = append(req, "system", info.system)
+		attrs = append(attrs, slog.String("consent.system", info.system))
 	case info.subject != "":
-		req = append(req, "subject", info.subject)
+		attrs = append(attrs, slog.String("user.id", info.subject))
 	}
+	attrs = append(attrs, slog.Float64("http.server.request.duration", took.Seconds()))
 	level := slog.LevelDebug
 	switch {
 	case status >= 500:
@@ -249,7 +268,7 @@ func (s *Server) accessLog(ctx context.Context, r *http.Request, status int, rou
 	case status >= 400 && status != http.StatusNotFound:
 		level = slog.LevelWarn
 	}
-	s.log().Log(ctx, level, "api.Server request completed", slog.Group("request", req...), "duration", took)
+	s.log().LogAttrs(ctx, level, "api.Server request completed", attrs...)
 }
 
 type statusRecorder struct {

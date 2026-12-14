@@ -26,7 +26,7 @@ func TestLoggerStampsContextIDs(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"service": "consent", "version": "v1", "environment": "test", "request_id": "req-1",
+	want := map[string]string{"service.name": "consent", "service.version": "v1", "deployment.environment.name": "test", "request_id": "req-1",
 		"trace_id": tid.String(), "span_id": sid.String()}
 	for k, v := range want {
 		if rec[k] != v {
@@ -40,7 +40,7 @@ func TestLoggerWithoutContextIDs(t *testing.T) {
 	var buf bytes.Buffer
 	log, _ := NewLogger(&buf, LogOptions{Service: "consent", Version: "v1"})
 	log.InfoContext(context.Background(), "x")
-	for _, k := range []string{"request_id", "trace_id", "span_id", "environment"} {
+	for _, k := range []string{"request_id", "trace_id", "span_id", "deployment.environment"} {
 		if strings.Contains(buf.String(), k) {
 			t.Errorf("record has %s: %s", k, buf.String())
 		}

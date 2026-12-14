@@ -33,23 +33,25 @@ Every flag has an environment variable of the form `CONSENT_<FLAG>`: `--db-url` 
 | `--addr` | `:8080` | API listen address |
 | `--metrics-addr` | `127.0.0.1:9090` | Admin listener for `/metrics`. Keep it private |
 | `--oidc-issuer`, `--oidc-audience`, `--roles-claim` | none, none, `roles` | Staff tokens. The issuer needs the audience |
-| `--shutdown-timeout` | `25s` | Time to drain requests and jobs after SIGTERM. A fifth of it is kept for flushing traces and closing the database, so draining gets four fifths |
+| `--shutdown-timeout` | `25s` | Whole budget of a graceful shutdown after SIGTERM or SIGINT. Draining gets four fifths; closing the database and flushing telemetry get the last fifth. See [Shutdown](#shutdown) |
+| `--shutdown-delay` | `0s` | After SIGTERM, keep serving this long with `/readyz` answering 503, so the load balancer stops routing here before the listener closes. Must be below four fifths of `--shutdown-timeout`. Set it above your readiness probe period (the chart uses `5s`) |
+| `--db-connect-timeout` | `30s` | At startup, keep retrying an unreachable database for this long, with backoff from 0.5 s to 5 s. `0` tries once. Wrong credentials, a missing database and a schema mismatch fail at once |
 | `--read-timeout` | `30s` | Longest time to read a request. At least `1s` |
 | `--write-timeout` | `45s` | Longest time to write a response. At least `30s`, the request deadline |
 | `--idle-timeout` | `2m` | Longest idle wait on a kept-alive connection. At least `1s` |
-| `--environment` | none | Deployment name, such as `staging`, added to every log line and trace |
+| `--environment` | none | Deployment name, such as `staging`: `deployment.environment.name` on every log line, span and metric |
 | `--print-config` | off | Print the resolved settings and exit |
 
 ### Logs
 
-Logs go to stdout as one record per line, with `service`, `version` and `environment` on every record. A record written while handling a request also carries `request_id`, and `trace_id` and `span_id` when tracing is on.
+Logs go to stdout as one record per line, with `service.name`, `service.version` and `deployment.environment.name` on every record: the same names as the telemetry resource, so `OTEL_SERVICE_NAME` changes both. A record written while handling a request also carries `request_id`, and `trace_id` and `span_id` when a trace is active. Stdout is the only log sink.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error` |
 | `--log-format` | `json` | `json` or `text` |
 
-Each request is logged as `api.Server request completed`, with a `request` group (`method`, `route`, `status`, `system` or `subject`) and a `duration`. The level follows the status: Debug for 2xx and 3xx and for 404, Warn for other 4xx, Error for 5xx. At the default level you therefore see only failures; run with `--log-level debug` to see every request. A failed background job is logged at Error as `jobs.Runner job errored`. A panic in a handler is logged at Error with its stack, answered with a 500 problem and counted as a 500; the process keeps running. Principal ids, keys and tokens are never logged.
+Each request is logged as `api.Server request completed`, with `http.request.method`, `http.route` (the path template, such as `/v1/principals/{principal}`, never the URL), `http.response.status_code`, `consent.operation` (the OpenAPI operation id), `consent.system` or `user.id` (the staff subject) and `http.server.request.duration` in seconds. The level follows the status: Debug for 2xx and 3xx and for 404, Warn for other 4xx, Error for 5xx. At the default level you therefore see only failures; run with `--log-level debug` to see every request. A failed background job is logged at Error as `jobs.Runner job errored`. A panic in a handler is logged at Error with its stack, answered with a 500 problem and counted as a 500; the process keeps running. Principal ids, keys and tokens are never logged.
 
 A request may send its own `X-Request-Id` of 1 to 64 characters from `[A-Za-z0-9._-]`. The server uses and echoes it, so a gateway's id joins to ours. Otherwise it makes one.
 
@@ -61,18 +63,65 @@ A request may send its own `X-Request-Id` of 1 to 64 characters from `[A-Za-z0-9
 | `--db-conn-max-lifetime` | `1h` | Retire a connection after this long |
 | `--db-conn-max-idle-time` | `30m` | Close a connection idle this long |
 
-Size the pool for the instances you run: instances times `--db-max-conns` must stay under Postgres `max_connections`, with room for `migrate`, backups and your own tools. Watch `consent_db_pool_empty_acquires_total` and `consent_db_pool_acquire_wait_seconds_total`. If they climb, requests are waiting for a connection: raise the pool, or add an instance. `consent_db_pool_connections{pool,state}` and `consent_db_pool_max_connections{pool}` show use against the limit.
+Size the pool for the instances you run: instances times `--db-max-conns` must stay under Postgres `max_connections`, with room for `migrate`, backups and your own tools. Watch `db_client_connection_wait_time_seconds` (time to get a connection, per pool) and `db_client_connection_timeouts_total`. If they climb, requests are waiting for a connection: raise the pool, or add an instance. `db_client_connection_count{db_client_connection_state="used"}` against `db_client_connection_max` shows use against the limit; the `ConsentDBPoolSaturated` alert fires above 90%. `db_client_operation_duration_seconds` shows query time by operation and table.
 
-### Tracing
+### Telemetry
 
-Off by default. With `--otlp-endpoint` set, the server exports OpenTelemetry traces over OTLP/HTTP.
+The server uses OpenTelemetry for traces and metrics ([ADR 0013](../adr/0013-opentelemetry-metrics.md)). Metrics are always served as Prometheus text on the admin listener. Trace export and metric push over OTLP are off until you give an endpoint.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--otlp-endpoint` | none | Collector URL, such as `http://localhost:4318`. Empty turns tracing off and builds no exporter |
-| `--trace-sample-ratio` | `0.1` | Fraction of new traces recorded, 0 to 1. A request that arrives with a sampled `traceparent` is always followed |
+| `--otlp-endpoint` | none | Collector base URL, such as `http://localhost:4318`. Turns on trace export and metric push. Over http/protobuf the server appends `/v1/traces` and `/v1/metrics`; over gRPC the URL is used as is. Wins over `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `--trace-sample-ratio` | `0.1` | Fraction of new traces recorded, 0 to 1. A request that arrives with a sampled `traceparent` is always followed. When neither this flag nor `CONSENT_TRACE_SAMPLE_RATIO` is set, `OTEL_TRACES_SAMPLER` is used if present |
 
-Spans cover each API request (named `api.<route>`, with the method and route only, never the URL), `engine.Capture`, `engine.Check`, `engine.Feed`, each background job run and each database query (statement text, never arguments). Sampling is decided at the start of a trace, so errors are kept at the same ratio as everything else. Tracing never gates a request or the evidence chain: a collector that is down drops spans and nothing else changes.
+The standard OpenTelemetry variables work too. They are not `CONSENT_*` variables, so the unknown-variable warning ignores them.
+
+| Variable | Effect |
+| --- | --- |
+| `OTEL_SERVICE_NAME` | `service.name` on every span, metric and log line. Default `consent` |
+| `OTEL_RESOURCE_ATTRIBUTES` | extra resource attributes, such as `k8s.cluster.name=prod`. A malformed value stops startup |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | base URL; turns on traces and metric push like `--otlp-endpoint` |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | full URL for one signal; turns on only that signal |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` (and the `_TRACES_` and `_METRICS_` forms) | `http/protobuf` (default) or `grpc`. Other values stop startup |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `_TIMEOUT`, `_COMPRESSION`, `_CERTIFICATE` | read by the exporters as the specification says |
+| `OTEL_TRACES_EXPORTER` | `otlp` (on, default endpoint `localhost:4318` if none is set) or `none` |
+| `OTEL_METRICS_EXPORTER` | `otlp`, or `prometheus` or `none` for scrape only. The admin `/metrics` endpoint is always on |
+| `OTEL_METRIC_EXPORT_INTERVAL` | push interval in milliseconds, default 60000 |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | sampler, when `--trace-sample-ratio` is not set |
+| `OTEL_BSP_*` | span batching |
+| `OTEL_SDK_DISABLED` | `true` turns off every OTLP export. The admin `/metrics` endpoint keeps working, because the alerts depend on it |
+
+Spans: one server span per request named `{method} {http.route}` (such as `GET /v1/principals/{principal}`) with the semantic-convention HTTP attributes, never the URL; `engine.Capture`, `engine.Check`, `engine.Feed`; `jobs.<name>` per job run; and one client span per query named by operation and table (`SELECT consents`), with the statement text but never its arguments. Sampling is decided at the start of a trace, so errors are kept at the same ratio as everything else. Telemetry never gates a request or the evidence chain: a collector that is down drops data, and its errors are logged as `obs.Telemetry export errored` at most once a minute, with the count of errors suppressed since the last line.
+
+Metric names, as Prometheus shows them (OTLP carries the dotted names in the first column of [design §18](../design.md#18-observability)):
+
+| Metric | Labels | Shows |
+| --- | --- | --- |
+| `http_server_request_duration_seconds` | `http_request_method`, `http_route`, `http_response_status_code`, `url_scheme`, `network_protocol_version`, `error_type` | request latency; `_count` is the request rate |
+| `http_server_active_requests` | `http_request_method`, `url_scheme` | requests in flight |
+| `db_client_operation_duration_seconds` | `db_operation_name`, `db_collection_name`, `db_system_name`, `error_type` | query latency |
+| `db_client_connection_count`, `db_client_connection_max` | `db_client_connection_pool_name`, `db_client_connection_state` | pool use |
+| `db_client_connection_wait_time_seconds`, `db_client_connection_timeouts_total` | `db_client_connection_pool_name` | waiting for a connection |
+| `consent_checks_total` | `consent_check_valid`, `consent_check_reason` | check results |
+| `consent_events_total` | `consent_event_type` | events appended through the API |
+| `consent_job_duration_seconds` | `consent_job_name`, `error_type` | job runs; `_count` with `error_type` set counts failures |
+| `consent_leader` | | 1 on the instance that runs the jobs |
+| `consent_config_version`, `consent_config_reload_errors_total` | | config in force, failed reloads |
+| `consent_feed_head`, `consent_feed_lag`, `consent_unacked_stops` | `consent_system` on the last two | feed progress per system |
+| `go_*`, `target_info` | | Go runtime; the resource attributes |
+
+### Shutdown
+
+On SIGTERM or SIGINT the server stops in this order. Each phase is logged as `serve shutdown phase completed` with its `phase` and `took`, and the whole as `serve stopped`.
+
+1. `readiness`: `/readyz` answers 503 `shutting down`. `/healthz` stays 200.
+2. `delay`: the server keeps serving for `--shutdown-delay`, so the load balancer sees the 503 and stops sending traffic.
+3. `http`: both listeners stop accepting connections; requests in flight finish. Any still running when four fifths of `--shutdown-timeout` have passed are cut off.
+4. `jobs`: the job runner stops at its next batch boundary and releases the leader lock, so another instance takes over within about 5 seconds; the config watch and poll stop.
+5. `database`: the pools close.
+6. `telemetry`: spans and metrics are flushed and the providers stop. This runs last, so the earlier phases are traced.
+
+Phases 1 to 4 share four fifths of `--shutdown-timeout`; phases 5 and 6 share the last fifth, so a slow drain cannot stop the flush. If requests or jobs did not stop in time the process exits with status 1. A second SIGTERM or SIGINT during shutdown exits at once with status 1. Keep `--shutdown-timeout` below the platform's grace period: the chart sets `terminationGracePeriodSeconds: 30` and the Compose file `stop_grace_period: 30s`.
 
 ### Rate limiting
 
@@ -169,9 +218,9 @@ Run this at least every quarter, and after any change to backups. Use a scratch 
 
 ## Monitoring and alerts
 
-`/healthz` says the process is up. `/readyz` says the database is reachable, the config is loaded and the signing key is loaded. Both are on the API port and carry no data.
+`/healthz` says the process is up. `/readyz` says the database is reachable, the config is loaded, the signing key is loaded and the instance is not shutting down. Both are on the API port and carry no data.
 
-`/metrics` on the admin listener includes `consent_leader`, `consent_db_pool_*` (see [Database pool](#database-pool)), `consent_feed_lag{system}`, `consent_unacked_stops{system}`, `consent_config_version`, `consent_http_requests_total`, `consent_job_runs_total` and more. [deploy/prometheus/alerts.yaml](../../deploy/prometheus/alerts.yaml) has these rules:
+`/metrics` on the admin listener serves the metrics listed under [Telemetry](#telemetry), among them `consent_leader`, `consent_feed_lag`, `consent_unacked_stops`, `consent_config_version`, `http_server_request_duration_seconds` and the `db_client_connection_*` pool metrics. [deploy/prometheus/alerts.yaml](../../deploy/prometheus/alerts.yaml) has these rules:
 
 | Alert | Fires when |
 |---|---|
@@ -181,7 +230,9 @@ Run this at least every quarter, and after any change to backups. Use a scratch 
 | ConsentStopsUnacknowledged | a withdrawal has gone unacknowledged for an hour |
 | ConsentCheckErrorRate | more than 1% of checks return a 5xx |
 | ConsentConfigReloadFailing | an instance cannot reload the config |
-| ConsentCheckLatencyHigh | check p99 is above 32 ms for 10 minutes |
+| ConsentCheckLatencyHigh | check p99 is above 25 ms for 10 minutes |
+| ConsentJobFailing | a background job has failed in every 15-minute window for 30 minutes |
+| ConsentDBPoolSaturated | a connection pool has been over 90% used for 10 minutes |
 | ConsentCheckBudgetBurnFast, ConsentCheckBudgetBurnSlow | the check availability error budget is burning at 14.4x or 6x |
 
 Tune the stop window to your own commitment to people. The console Systems screen shows the same signals per system.
@@ -192,8 +243,8 @@ You choose the numbers. These are a starting point, measured over 30 days.
 
 | SLO | Target | How to measure |
 | --- | --- | --- |
-| Check availability | 99.9% of check requests are not 5xx | `consent_http_requests_total{route="check"}`; burn-rate alerts below |
-| Check latency | 99% of checks answered in under 32 ms at the server | `consent_http_duration_seconds{route="check"}`; the design target on a healthy same-zone Postgres is p99 under 10 ms, and 32 ms leaves room for the histogram buckets and noise |
+| Check availability | 99.9% of check requests are not 5xx | `http_server_request_duration_seconds_count{http_route="/v1/checks"}` by `http_response_status_code`; burn-rate alerts below |
+| Check latency | 99% of checks answered in under 25 ms at the server | `http_server_request_duration_seconds_bucket{http_route="/v1/checks",le="0.025"}` over `_count`; the design target on a healthy same-zone Postgres is p99 under 10 ms, and 25 ms is a bucket bound of the histogram, so the measure is exact there |
 | Stop acknowledgement | Every stop event is acknowledged within the window you promise people (for example 1 hour) | `consent_unacked_stops` |
 
 The rules file has two groups. `consent` holds the symptom alerts. `consent-slo` records the check error ratio over 5 minutes, 30 minutes, 1 hour and 6 hours, and alerts on error-budget burn: a page at 14.4 times the budget over 1 hour (and 5 minutes), a ticket at 6 times over 6 hours (and 30 minutes). The budget is 0.001 for a 99.9% target; edit the number to match yours.

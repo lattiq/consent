@@ -4,17 +4,28 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/lattiq/consent/backend/internal/api"
+	"github.com/lattiq/consent/backend/internal/config"
+	"github.com/lattiq/consent/backend/internal/obs"
 	"github.com/lattiq/consent/backend/internal/sign"
 	"github.com/lattiq/consent/backend/internal/store"
+	"github.com/lattiq/consent/backend/internal/store/postgres"
 )
 
 func TestServeRefusesIssuerWithoutAudience(t *testing.T) {
@@ -56,6 +67,12 @@ func TestParseServeDefaultsAndEnvironment(t *testing.T) {
 	if o.rateLimits.Caller.Rate != 0 {
 		t.Errorf("caller limit is on by default: %+v", o.rateLimits.Caller)
 	}
+	if o.shutdownDelay != 0 || o.dbConnectTimeout != 30*time.Second || o.traceSampleRatioSet {
+		t.Errorf("lifecycle defaults = delay %v connect %v ratio set %v", o.shutdownDelay, o.dbConnectTimeout, o.traceSampleRatioSet)
+	}
+	if o, _ := parseServe([]string{"--trace-sample-ratio", "0.5"}, io.Discard); o == nil || !o.traceSampleRatioSet {
+		t.Error("an explicit --trace-sample-ratio is not marked as set, so OTEL_TRACES_SAMPLER would win")
+	}
 }
 
 func TestParseServeRejectsBadSettings(t *testing.T) {
@@ -73,6 +90,9 @@ func TestParseServeRejectsBadSettings(t *testing.T) {
 		"negative pool":             {[]string{"--db-max-conns", "-1"}, "--db-max-conns"},
 		"negative rate":             {[]string{"--rate-limit-ip", "-1"}, "--rate-limit-ip"},
 		"key uri and file":          {[]string{"--signing-key-uri", "env://K", "--signing-key-file", "/k"}, "not both"},
+		"delay past the drain":      {[]string{"--shutdown-timeout", "10s", "--shutdown-delay", "8s"}, "--shutdown-delay"},
+		"negative delay":            {[]string{"--shutdown-delay", "-1s"}, "--shutdown-delay"},
+		"negative connect timeout":  {[]string{"--db-connect-timeout", "-1s"}, "--db-connect-timeout"},
 		"malformed environment int": {nil, "CONSENT_DB_MAX_CONNS"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -160,28 +180,217 @@ func TestSuperviseRestartsAfterPanic(t *testing.T) {
 	}
 }
 
-func TestTeardownSharesOneBudget(t *testing.T) {
-	st := &slowCloseStore{release: make(chan struct{})}
-	a := &app{st: st, log: slog.New(slog.NewJSONHandler(io.Discard, nil))}
-	flushed := false
-	start := time.Now()
-	const budget = 100 * time.Millisecond
-	a.teardown(budget, func(ctx context.Context) error {
-		flushed = true
-		<-ctx.Done() // a flush that uses the whole budget
-		return ctx.Err()
-	})
-	took := time.Since(start)
-	defer close(st.release)
-	for i := 0; i < 100 && !st.closing.Load(); i++ { // Close runs in its own goroutine
-		time.Sleep(10 * time.Millisecond)
+// newShutdownApp builds an app with only what shutdown touches: the API server (for Drain),
+// a store, a history with no watch loop, telemetry with no export and a logger into logs.
+func newShutdownApp(t *testing.T, st store.Store, logs io.Writer) *app {
+	t.Helper()
+	res, err := obs.NewResource(context.Background(), obs.ResourceOptions{Service: "consent", Version: "test"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !flushed || !st.closing.Load() {
-		t.Errorf("flushed=%v closing=%v", flushed, st.closing.Load())
+	log := slog.New(slog.NewJSONHandler(logs, nil))
+	tel, err := obs.Setup(context.Background(), obs.Options{Resource: res, Getenv: func(string) string { return "" }, Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &app{st: st, history: config.NewHistoryFrom(), srv: &api.Server{Log: log}, log: log, tel: tel,
+		bg: context.Background(), stopBG: func() {}, exit: func(int) { t.Error("exit called") }}
+}
+
+// phasesLogged returns the shutdown phases in the order they were logged.
+func phasesLogged(t *testing.T, logs string) []string {
+	t.Helper()
+	var phases []string
+	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
+		var rec struct{ Msg, Phase string }
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		if strings.HasPrefix(rec.Msg, "serve shutdown phase") {
+			phases = append(phases, rec.Phase)
+		}
+	}
+	return phases
+}
+
+// TestShutdownRunsPhasesInOrder checks the whole sequence: /readyz turns 503 while the
+// instance still serves (during the delay), a request in flight finishes, then the jobs stop,
+// the database closes and telemetry flushes last.
+func TestShutdownRunsPhasesInOrder(t *testing.T) {
+	st := &recordingStore{}
+	var logs syncBuffer
+	a := newShutdownApp(t, st, &logs)
+	var jobsStopped atomic.Bool
+	a.stopBG = func() { jobsStopped.Store(true) }
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for !jobsStopped.Load() { // a background task that runs until the jobs phase stops it
+			time.Sleep(5 * time.Millisecond)
+		}
+		if st.closed.Load() {
+			t.Error("the database closed before the background tasks stopped")
+		}
+	})
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		_, _ = w.Write([]byte("done"))
+	})
+	mux.Handle("/", a.srv.Handler())
+	srv := &http.Server{Handler: mux}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(ln) }()
+	base := "http://" + ln.Addr().String()
+
+	slow := make(chan string, 1)
+	go func() {
+		resp, err := http.Get(base + "/slow")
+		if err != nil {
+			slow <- err.Error()
+			return
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		slow <- string(b)
+	}()
+	<-entered
+
+	done := make(chan error, 1)
+	go func() {
+		done <- a.shutdown(shutdownPlan{timeout: 5 * time.Second, delay: 300 * time.Millisecond}, []*http.Server{srv}, &wg)
+	}()
+
+	fresh := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	var ready int
+	for i := 0; i < 50 && ready != http.StatusServiceUnavailable; i++ {
+		if resp, err := fresh.Get(base + "/readyz"); err == nil {
+			ready = resp.StatusCode
+			resp.Body.Close()
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ready != http.StatusServiceUnavailable {
+		t.Errorf("readyz during the delay = %d, want 503 while the listener still serves", ready)
+	}
+	time.Sleep(400 * time.Millisecond) // past the delay: the http phase now waits for /slow
+	if jobsStopped.Load() {
+		t.Error("jobs stopped while a request was still in flight")
+	}
+	close(release)
+	if got := <-slow; got != "done" {
+		t.Errorf("in-flight request = %q, want it to finish", got)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("shutdown = %v", err)
+	}
+	want := []string{"readiness", "delay", "http", "jobs", "database", "telemetry"}
+	if got := phasesLogged(t, logs.String()); !slices.Equal(got, want) {
+		t.Errorf("phases = %v, want %v\n%s", got, want, logs.String())
+	}
+	if !st.closed.Load() {
+		t.Error("store not closed")
+	}
+}
+
+// TestShutdownStaysWithinBudget blocks the jobs and the store close: shutdown still returns
+// within --shutdown-timeout, reports the timeout, and still runs the telemetry phase.
+func TestShutdownStaysWithinBudget(t *testing.T) {
+	st := &slowCloseStore{release: make(chan struct{})}
+	defer close(st.release)
+	var logs syncBuffer
+	a := newShutdownApp(t, st, &logs)
+	var wg sync.WaitGroup
+	stuck := make(chan struct{})
+	defer close(stuck)
+	wg.Go(func() { <-stuck })
+
+	const budget = 200 * time.Millisecond
+	start := time.Now()
+	err := a.shutdown(shutdownPlan{timeout: budget}, nil, &wg)
+	took := time.Since(start)
+	if !errors.Is(err, errShutdownTimeout) {
+		t.Errorf("err = %v, want errShutdownTimeout", err)
 	}
 	if took > budget+budget/2 {
-		t.Errorf("teardown took %v with a blocked flush and Close, want about %v in all", took, budget)
+		t.Errorf("shutdown took %v with stuck jobs and Close, want about %v", took, budget)
 	}
+	if got := phasesLogged(t, logs.String()); len(got) != 6 || got[5] != "telemetry" {
+		t.Errorf("phases = %v", got)
+	}
+	if !strings.Contains(logs.String(), `"phase":"database"`) || !strings.Contains(logs.String(), "serve shutdown phase errored") {
+		t.Errorf("timeouts not logged:\n%s", logs.String())
+	}
+}
+
+func TestSecondSignalExits(t *testing.T) {
+	a := newShutdownApp(t, &recordingStore{}, io.Discard)
+	code := make(chan int, 1)
+	a.exit = func(c int) { code <- c }
+	stop := a.exitOnSecondSignal()
+	defer stop()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-code:
+		if c != 1 {
+			t.Errorf("exit code %d", c)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("second signal did not exit")
+	}
+}
+
+func TestConnectStoreRetriesThenGivesUp(t *testing.T) {
+	var logs syncBuffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	o := postgres.Options{URL: fmt.Sprintf("postgres://u@127.0.0.1:%d/x?connect_timeout=1&sslmode=disable", freePort())}
+	start := time.Now()
+	_, err := connectStore(context.Background(), o, 1200*time.Millisecond, log)
+	if !errors.Is(err, postgres.ErrUnreachable) || !strings.Contains(err.Error(), "gave up after") {
+		t.Fatalf("err = %v", err)
+	}
+	if took := time.Since(start); took < time.Second || took > 5*time.Second {
+		t.Errorf("retried for %v, want about the 1.2s budget", took)
+	}
+	if n := strings.Count(logs.String(), "serve database unreachable, retrying"); n < 2 {
+		t.Errorf("%d retries logged:\n%s", n, logs.String())
+	}
+	if _, err := connectStore(context.Background(), postgres.Options{URL: "::not a url::"}, time.Minute, log); err == nil || errors.Is(err, postgres.ErrUnreachable) {
+		t.Errorf("a bad URL is retried or accepted: %v", err)
+	}
+}
+
+// recordingStore records Close.
+type recordingStore struct {
+	store.Store
+	closed atomic.Bool
+}
+
+func (s *recordingStore) Close() { s.closed.Store(true) }
+
+// syncBuffer is a bytes.Buffer safe for concurrent writers.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 // slowCloseStore blocks Close until release is closed.

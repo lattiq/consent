@@ -37,6 +37,7 @@ services:
   consent:
     <<: *consent
     command: ["serve", "--addr", ":8080", "--metrics-addr", ":9090", "--config", "/etc/consent/config.yaml"]
+    stop_grace_period: 30s # above --shutdown-timeout (25s), so Docker does not kill a draining instance
     deploy:
       replicas: 2
     ports:

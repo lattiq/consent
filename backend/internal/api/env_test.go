@@ -32,6 +32,7 @@ type env struct {
 	keys   map[string]string // API keys by system and scopes
 	staff  map[string]string // role -> token
 	signer *sign.Local
+	server *Server
 }
 
 const (
@@ -73,7 +74,7 @@ func newEnv(t *testing.T, st store.Store) *env {
 	}
 
 	idp := authtest.New(t, "consent")
-	metrics := NewMetrics(history, st)
+	metrics := newTestMetrics(t, history, st)
 	s := &Server{
 		Engine:  eng,
 		Store:   st,
@@ -82,7 +83,7 @@ func newEnv(t *testing.T, st store.Store) *env {
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Version: "test",
 	}
-	e := &env{t: t, st: st, eng: eng, idp: idp, signer: signer, keys: map[string]string{}, staff: map[string]string{}}
+	e := &env{t: t, server: s, st: st, eng: eng, idp: idp, signer: signer, keys: map[string]string{}, staff: map[string]string{}}
 	e.srv = httptest.NewServer(s.Handler())
 	e.admin = httptest.NewServer(s.AdminHandler())
 	t.Cleanup(e.srv.Close)

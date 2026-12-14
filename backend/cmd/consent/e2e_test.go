@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -153,10 +154,11 @@ func TestEndToEnd(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	var served sync.WaitGroup
 	var serveErr error
+	var serveLogs syncBuffer
 	served.Go(func() {
 		serveErr = run(ctx, []string{"serve", "--addr", apiAddr, "--metrics-addr", adminAddr, "--signing-key-file", keyFile,
 			"--oidc-issuer", idp.URL, "--oidc-audience", "consent", "--roles-claim", "groups", "--config", "../../examples/lending/config.yaml"},
-			io.Discard, io.Discard)
+			&serveLogs, io.Discard)
 	})
 	stopped := false
 	shutdown := func() {
@@ -316,7 +318,8 @@ func TestEndToEnd(t *testing.T) {
 	// Observability: metrics only on the admin listener, and this instance leads.
 	waitUntil(t, "leader metric", func() bool {
 		_, m := tryGet("http://" + adminAddr + "/metrics")
-		return strings.Contains(m, "consent_leader 1") && strings.Contains(m, `consent_job_runs_total{job="sequence",result="ok"}`)
+		return strings.Contains(m, "consent_leader 1") && strings.Contains(m, `consent_job_duration_seconds_count{consent_job_name="sequence"}`) &&
+			strings.Contains(m, `db_client_connection_count{db_client_connection_pool_name="primary"`) && strings.Contains(m, `db_client_operation_duration_seconds_count`)
 	})
 	if s, _ := tryGet(api.base + "/metrics"); s != 404 {
 		t.Errorf("metrics on the API listener: %d", s)
@@ -325,6 +328,9 @@ func TestEndToEnd(t *testing.T) {
 	shutdown()
 	if serveErr != nil {
 		t.Errorf("serve returned %v after shutdown", serveErr)
+	}
+	if got, want := phasesLogged(t, serveLogs.String()), []string{"readiness", "delay", "http", "jobs", "database", "telemetry"}; !slices.Equal(got, want) {
+		t.Errorf("shutdown phases = %v, want %v", got, want)
 	}
 }
 
