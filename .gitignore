@@ -62,6 +62,9 @@ Desktop.ini
 # IDEs and editors
 .idea/
 .vscode/
+.classpath
+.project
+.settings/
 *.suo
 *.ntvs*
 *.njsproj

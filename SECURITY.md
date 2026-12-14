@@ -2,9 +2,10 @@
 
 ## Reporting a vulnerability
 
-The repository is private for now. Send reports to the owner, Hardik Katyarmal, at
-hardikkatyarmal123@gmail.com, with "consent security" in the subject. Do not open an issue or a
-pull request for a vulnerability.
+Report a vulnerability privately through GitHub: open the repository's **Security** tab and
+choose **Report a vulnerability**
+([direct link](https://github.com/lattiq/consent/security/advisories/new)). Do not open a public
+issue, discussion or pull request for a vulnerability.
 
 Include the version or commit, what you did, what you expected and what happened. A proof of
 concept helps. Please do not test against a deployment you do not run.
@@ -13,14 +14,15 @@ You will get an acknowledgement within 3 working days and a first assessment wit
 for a confirmed issue is released before details are published, and the report is credited unless
 you ask otherwise.
 
-When the repository becomes public this file will name a private reporting address or the
-GitHub private advisory form instead.
-
 ## Supported versions
 
-The project is pre-1.0 and nothing has been released. Only the main branch is supported. After
-1.0, the latest minor release gets security fixes, and the previous minor release gets them for
-90 days.
+| Version | Security fixes |
+| --- | --- |
+| 0.1.x | Yes |
+| main | Yes, until the fix is released |
+
+Before 1.0, only the latest minor release gets fixes. After 1.0, the latest minor release gets
+security fixes, and the previous minor release gets them for 90 days.
 
 ## What counts
 

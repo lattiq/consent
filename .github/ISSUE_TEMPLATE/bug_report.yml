@@ -1,0 +1,51 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Do not include personal data, API keys, tokens or signing keys.
+        For a security problem, use the private report form instead (see SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `consent version`, or the commit.
+      placeholder: v0.1.0 (abc1234)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Server or API
+        - CLI
+        - Background jobs
+        - Evidence and verification
+        - Web components
+        - Staff console
+        - SDK (Go, Python, TypeScript or Java)
+        - Deployment (Docker, Compose, Helm)
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest set of steps, requests or config that shows the problem.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or responses
+      description: Relevant log lines or problem responses, with ids and secrets removed.
+      render: text

@@ -243,6 +243,10 @@ pg_ctl -D ./pgdata stop
 | [deploy/README.md](deploy/README.md) | Compose, Helm, alerts, releases |
 | `sdk/go`, `sdk/java`, `sdk/python`, `sdk/typescript` | clients and offline verifiers |
 
+## Contributing
+
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup and what a change must include, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in [SECURITY.md](SECURITY.md), not in a public issue. Changes between versions are in [CHANGELOG.md](CHANGELOG.md).
+
 ## Status
 
 Version 0.1.0, an early release. Until 1.0, the API in `api/openapi.yaml`, the database schema and the evidence format may change between minor versions. Every breaking change is listed in [CHANGELOG.md](CHANGELOG.md) with what to do about it. CI builds the Docker image; the Compose file itself is not exercised in CI.
