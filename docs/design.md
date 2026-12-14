@@ -1,9 +1,9 @@
 # Engineering design: Consent Lifecycle Manager v1
 
 **Audience:** engineers building, reviewing or operating the server.  
-**Scope:** how version 1 is built: components, data, rules, failure modes. It does not restate the PRD or the API contract ([api/openapi.yaml](../api/openapi.yaml)).
+**Scope:** how version 1 is built: components, data, rules, failure modes. It does not restate the requirements or the API contract ([api/openapi.yaml](../api/openapi.yaml)).
 
-Status: W0, revised after independent review (2026-10-08). Scope source: `consent-prd.md` (PRD). Fixed decisions: `BUILD_PLAN.md`. Requirement IDs in brackets refer to PRD §2.
+Status: describes version 0.1.0. Requirement IDs in brackets, such as [CAP-1], are listed in [requirements.md](requirements.md). Decisions and their reasons are in [adr](adr).
 
 ## 1. Goals and non-goals
 
@@ -19,22 +19,22 @@ Goals
 
 Non-goals (v1)
 
-- Webhooks or any outbound delivery. Downstream systems pull a feed; the fiduciary's own sender delivers messages. [BUILD_PLAN: Enforcement, Notifications]
+- Webhooks or any outbound delivery. Downstream systems pull a feed; the fiduciary's own sender delivers messages.
 - Identity, age or guardian verification. The fiduciary verifies and records a reference. [CAP-4]
-- Retention, erasure, grievances, breach workflows. Out of PRD scope.
+- Retention, erasure, grievances, breach workflows. Out of scope for this version.
 - Multi-tenancy. One install serves one fiduciary.
 - Consent Manager (Rule 4) registration features.
 
 ## 2. Concepts
 
-| Concept | Definition | PRD |
+| Concept | Definition | Requirements |
 | --- | --- | --- |
 | Principal | The person, identified only by a fiduciary-supplied string `[A-Za-z0-9._:@-]{1,128}`. Carries one flag, `child_or_ward`, and one hash chain. | STO rules, CAP-4 |
 | Purpose | Unit of consent. Versioned. Fields: data items, legal basis, validity, mandatory, child-barred, continues-after-withdrawal, mapped systems, status. | DEF-1 to DEF-4, DEF-6, DEF-9 |
 | Data item | Catalogue entry a purpose draws on; label per language. | DEF-1, DEF-5 |
 | System | A downstream consumer or submitter. Holds API keys. Mapped to purposes. | DEF-6, STO-2 |
 | Notice | Text a person reads before choosing. Versioned. Covers a set of purposes at fixed purpose versions. Text per language is a file; its rendered hash is frozen at publish. | DEF-5, DEF-7, CAP-1, STO-7 |
-| Policy | Seven settings that loosen DPDPA defaults. Part of config. | PRD §2 preamble |
+| Policy | Seven settings that loosen DPDPA defaults. Part of config. | [requirements.md](requirements.md) |
 | Config version | Immutable snapshot of fiduciary, policy, data items, systems, purposes, notices, rendered notice and message texts and their hashes. Integer, monotonic. | DEF-7, STO-5 |
 | Event | Append-only record on a principal's chain. Types: `given`, `declined`, `changed`, `renewed`, `withdrawn`, `expired`, `superseded`, `imported`, `notice_sent`, `message`, `config_published`, `checks_digest`. | STO-1, STO-5, CAP-7 |
 | Consent | Projection: the latest state-bearing event per (principal, purpose). The only row the check path reads. | USE-1 |
@@ -570,7 +570,7 @@ Delivery is the fiduciary's. The engine writes a `message` event addressed to `m
 
 One leader. Each instance holds a dedicated connection and tries `pg_try_advisory_lock(0x434f4e53)` every 5 s; the holder runs the jobs and releases on shutdown; a dropped connection releases the lock. The lock is a scheduler, not a guarantee: a leader whose connection dropped may run one more tick before it notices. Two fences make that harmless. Every job transaction begins with `pg_advisory_xact_lock(0x434f4e54)` (a second key; the leader's session lock lives on another connection and would block the same key), so two leaders' job transactions serialise instead of interleaving. And every change that appends an event goes through `Append`, which re-reads the row under the principal lock, checks `event_id` is still the one the candidate was selected with and re-runs `Derive`; on a mismatch, or if the row no longer qualifies, the job skips it. A renewal that lands between selection and lock is therefore never expired. The one exception is `StampGrace` (grace pass 1): a bulk predicate update that sets `grace_ends` on rows `base = given AND purpose_version < v AND grace_ends IS NULL`, touches no event and no chain head, and is safe without the principal lock because the predicate re-selects the row at update time and a capture that replaces the row in between writes a fresh row the predicate no longer matches. Jobs are idempotent and batch 1000 rows per transaction.
 
-| Job | Interval | Work | PRD |
+| Job | Interval | Work | Requirements |
 | --- | --- | --- | --- |
 | sequencer | 250 ms | drain `unsequenced` into `feed` in `(at, event_id)` order, 1000 rows per transaction, repeating until a batch is short or 200 ms have passed; insert `pending_acks` for stop events per mapped system; delete the queue rows | feed, WDR-6 |
 | expiry | 1 min | `base = given AND expires_at <= now()`: set `expired`, append `expired` event | MAN-4, STO-1 |
@@ -697,9 +697,9 @@ content/                     notices and messages (content engineer)
 
 Dependency direction: `api -> engine -> store`, `engine -> consent, config, notice, sign`, `jobs -> store, engine`, `evidence -> consent, jcs, sign` only.
 
-## 22. Decisions on PRD ambiguities
+## 22. Decisions on ambiguous requirements
 
-1. `uuid` in PRD samples is any string up to 128 characters; the API field is `principal`.
+1. `uuid` in the original product requirements samples is any string up to 128 characters; the API field is `principal`.
 2. `changed` is the event when an active until-withdrawn consent is re-accepted (new notice, language or channel); `renewed` when a duration consent is re-accepted. Clients never pick event types.
 3. Withdrawal is `choice: decline` on an active consent. One capture endpoint serves give, change, renew, withdraw and import, which satisfies "no more steps than consenting" structurally [WDR-2].
 4. `expired` and `superseded` events are appended when validity is lost (expiry time, grace end), by the jobs; the states begin earlier and are derived. The PRD state table and the feed both hold.
