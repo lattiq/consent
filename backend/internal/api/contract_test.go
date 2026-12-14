@@ -267,6 +267,12 @@ func TestContract(t *testing.T) {
 	sp.check("markNoticeSent", e.call("POST", "/v1/principals/CUST-0001234/notice-sent", capture, sent, "Idempotency-Key", busyKey), 409)
 	setPath(sent, "notice", "hash")("sha256:" + strings.Repeat("b", 64))
 	sp.check("markNoticeSent", e.call("POST", "/v1/principals/CUST-0001234/notice-sent", capture, sent), 422)
+	// A malformed path principal is 422 principal_invalid at /principal on this route, not 400.
+	bad := e.call("POST", "/v1/principals/bad%20id/notice-sent", capture, sent)
+	sp.check("markNoticeSent", bad, 422)
+	if b := string(bad.body); !strings.Contains(b, `"principal_invalid"`) || !strings.Contains(b, `"/principal"`) {
+		t.Errorf("markNoticeSent with a malformed principal: want principal_invalid at /principal, got %s", b)
+	}
 
 	// evidence
 	ev := e.call("GET", "/v1/principals/CUST-0042871/evidence?checks=true", owner, nil)

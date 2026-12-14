@@ -1,0 +1,47 @@
+info:
+  name: "Mark Notice Sent Bad Principal"
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/principals/bad%20id/notice-sent"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "channel": "sms",
+        "actor": { "type": "operator", "id": "OP-117" },
+        "recorded_by": { "subject": "OP-117" }
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Mark Notice Sent Bad Principal: status 422', () => {
+            expect(res.getStatus()).to.equal(422);
+        });
+
+        test('Mark Notice Sent Bad Principal: principal_invalid at /principal', () => {
+            const body = res.getBody();
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(body.type).to.equal('urn:lattiq:consent:problem:principal_invalid');
+            expect(body.errors[0].field).to.equal('/principal');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  A malformed principal in the path is 422 `principal_invalid` with `field: /principal`.
+  The read routes under `/v1/principals/{principal}` answer 400 for the same input.

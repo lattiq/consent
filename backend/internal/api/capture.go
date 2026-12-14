@@ -78,10 +78,9 @@ type noticeSentResponse struct {
 }
 
 func (s *Server) markNoticeSent(w http.ResponseWriter, r *http.Request, c engine.Caller) error {
-	principal, err := principalParam(r)
-	if err != nil {
-		return err
-	}
+	// The engine validates the principal and answers 422 principal_invalid, as the contract
+	// says for this route; principalParam would answer 400.
+	principal := r.PathValue("principal")
 	var req noticeSentRequest
 	body, err := decodeBody(r, &req)
 	if err != nil {
