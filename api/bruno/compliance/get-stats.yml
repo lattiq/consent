@@ -1,0 +1,36 @@
+info:
+  name: "Get Stats"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/stats"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Get Stats: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Get Stats: counts per purpose', () => {
+            const body = res.getBody();
+            expect(body.config_version).to.be.a('number');
+            expect(body.purposes).to.have.property('loan-offers-sms');
+            expect(body.purposes['loan-offers-sms'].by_state).to.be.an('object');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Consent counts per purpose and state, channel activity over 30 days and pending stop
+  acknowledgements per system. An hourly snapshot; `as_of` says when it was taken, so counts
+  lag the captures above.

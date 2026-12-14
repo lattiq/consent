@@ -1,0 +1,31 @@
+info:
+  name: "Get Config Version"
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/config/versions/{{config_version}}"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Get Config Version: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Get Config Version: same version as current', () => {
+            expect(res.getBody().version).to.equal(Number(bru.getVar('config_version')));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  One published version by number. Uses `config_version` from Get Current Config.

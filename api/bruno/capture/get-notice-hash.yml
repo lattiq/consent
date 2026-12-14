@@ -1,0 +1,32 @@
+info:
+  name: "Get Notice Hash"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/notices/{{notice_id}}?lang={{language}}"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Get Notice Hash: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        if (res.getStatus() === 200) {
+            bru.setVar('notice_version', res.getBody().version);
+            bru.setVar('notice_hash', res.getBody().hash);
+        }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Reads the notice the person sees and stores `notice_version` and `notice_hash` for the captures below.

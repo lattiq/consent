@@ -1,0 +1,52 @@
+info:
+  name: "Capture With SMS Key"
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{principal}}",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "choices": [
+          { "purpose": "loan-underwriting", "choice": "accept" },
+          { "purpose": "loan-offers-sms", "choice": "accept" },
+          { "purpose": "partner-cross-sell", "choice": "decline" }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{sms_key}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Capture With SMS Key: status 403', () => {
+            expect(res.getStatus()).to.equal(403);
+        });
+
+        test('Capture With SMS Key: problem type forbidden', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:forbidden');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: the SMS key has scopes `check` and `feed`, not `capture`, so it is 403.

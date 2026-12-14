@@ -1,0 +1,34 @@
+info:
+  name: "Get Stats With SMS Key"
+  type: http
+  seq: 3
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/stats"
+  auth:
+    type: bearer
+    token: "{{sms_key}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Get Stats With SMS Key: status 403', () => {
+            expect(res.getStatus()).to.equal(403);
+        });
+
+        test('Get Stats With SMS Key: problem type forbidden', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:forbidden');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: stats are staff only.

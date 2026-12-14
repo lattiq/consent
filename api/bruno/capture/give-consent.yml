@@ -1,0 +1,92 @@
+info:
+  name: "Give Consent"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+    - name: Idempotency-Key
+      value: "bruno-{{run_id}}-give"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{principal}}",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "choices": [
+          { "purpose": "loan-underwriting", "choice": "accept" },
+          { "purpose": "loan-offers-sms", "choice": "accept" },
+          { "purpose": "partner-cross-sell", "choice": "decline" }
+        ]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Give Consent: status 201', () => {
+            expect(res.getStatus()).to.equal(201);
+        });
+
+        if (res.getStatus() === 201) {
+            const given = res.getBody().events.find((e) => e.purpose === 'loan-offers-sms');
+            bru.setVar('given_event_id', given.id);
+        }
+
+        test('Give Consent: two given, one declined', () => {
+            const events = res.getBody().events.map((e) => [e.type, e.purpose]);
+            expect(events).to.deep.equal([
+                ['given', 'loan-underwriting'],
+                ['given', 'loan-offers-sms'],
+                ['declined', 'partner-cross-sell']
+            ]);
+        });
+
+        test('Give Consent: artefact is signed and loan-offers-sms is active', () => {
+            const artefact = res.getBody().artefact;
+            expect(artefact.principal).to.equal(bru.interpolate('{{principal}}'));
+            expect(artefact.signature).to.be.a('string').that.is.not.empty;
+            expect(artefact.purposes['loan-offers-sms'].state).to.equal('active');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+examples:
+  - name: "Created"
+    request:
+      url: "{{base_url}}/v1/captures"
+      method: POST
+    response:
+      status: 201
+      statusText: "Created"
+      headers:
+        - name: Content-Type
+          value: application/json
+      body:
+        type: json
+        data: |-
+          {
+            "events": [
+              { "id": "01a11b78-38f3-74b0-98c2-f6f30f65b2bd", "type": "given", "principal": "BRUNO-abc", "n": 1, "purpose": "loan-underwriting", "choice": "accept" }
+            ],
+            "artefact": { "schema": "consent-artefact/1", "principal": "BRUNO-abc", "purposes": {}, "signature": "eyJ..." }
+          }
+
+docs: |-
+  Records three choices for `principal` against the notice the person saw. The event type per
+  purpose follows from the prior state and the choice. `account-servicing` rests on legitimate
+  use, so a consent choice for it would be refused (`purpose_not_consent`).
+  Stores `given_event_id`.

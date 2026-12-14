@@ -1,0 +1,46 @@
+info:
+  name: "Check Bad Principal"
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/checks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principals": ["{{principal}}", "bad id"],
+        "purposes": ["loan-offers-sms"]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Check Bad Principal: status 422', () => {
+            expect(res.getStatus()).to.equal(422);
+        });
+
+        test('Check Bad Principal: problem type principal_invalid', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:principal_invalid');
+        });
+
+        test('Check Bad Principal: error points at /principals/1', () => {
+            expect(res.getBody().errors[0].field).to.equal('/principals/1');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: each malformed principal is listed in `errors[]` with its `field`. Nothing is logged.

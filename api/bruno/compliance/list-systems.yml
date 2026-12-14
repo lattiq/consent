@@ -1,0 +1,35 @@
+info:
+  name: "List Systems"
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/systems?overdue=PT1H"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('List Systems: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('List Systems: sms-campaigns has read the feed', () => {
+            const sms = res.getBody().items.find((s) => s.system === 'sms-campaigns');
+            expect(sms).to.exist;
+            expect(sms.purposes).to.include('loan-offers-sms');
+            expect(sms.cursor).to.be.a('number');
+            expect(sms.unacknowledged.total).to.be.a('number');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  One row per configured system: its purposes, last cursor served, lag behind `head`, and unacknowledged stops. `overdue` is an ISO 8601 duration.

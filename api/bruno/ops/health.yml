@@ -1,0 +1,30 @@
+info:
+  name: "Health"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{base_url}}/healthz"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Health: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Health: body ok', () => {
+            expect(res.getBody()).to.equal('ok');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Liveness. Returns `ok` while the process runs. No auth.

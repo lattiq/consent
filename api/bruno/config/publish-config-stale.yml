@@ -1,0 +1,48 @@
+info:
+  name: "Publish Config With Stale Version"
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/config/versions"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {"previous_version": 0}
+  auth:
+    type: bearer
+    token: "{{staff_token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const bundle = JSON.parse(JSON.stringify(bru.getVar('config_bundle')));
+        // Change one byte so the bundle no longer matches the version in force.
+        bundle.config.fiduciary.name = bundle.config.fiduciary.name + ' (stale)';
+        req.setBody({ previous_version: 0, ...bundle });
+    - type: after-response
+      code: |-
+        test('Publish Config With Stale Version: status 409', () => {
+            expect(res.getStatus()).to.equal(409);
+        });
+
+        test('Publish Config With Stale Version: problem type version_conflict', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:version_conflict');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: a changed bundle built against version 0 while a later version is in force is
+  409. Nothing is published.

@@ -1,0 +1,43 @@
+info:
+  name: "Acknowledge Unknown Event"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/feed/acks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "events": ["{{withdrawn_event_id}}", "00000000-0000-7000-8000-000000000000"]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Acknowledge Unknown Event: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Acknowledge Unknown Event: repeat counts, unknown id rejected', () => {
+            const body = res.getBody();
+            expect(body.acknowledged).to.equal(1);
+            expect(body.rejected).to.deep.equal(['00000000-0000-7000-8000-000000000000']);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Acks are idempotent: an id already acknowledged counts again. An id that is not a pending stop
+  event for this system comes back in `rejected`.

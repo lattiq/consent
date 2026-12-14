@@ -1,0 +1,42 @@
+info:
+  name: "Acknowledge Withdrawal"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/feed/acks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+    - name: Idempotency-Key
+      value: "bruno-{{run_id}}-ack"
+  body:
+    type: json
+    data: |-
+      {
+        "events": ["{{withdrawn_event_id}}"]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Acknowledge Withdrawal: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Acknowledge Withdrawal: one acknowledged, none rejected', () => {
+            expect(res.getBody()).to.deep.equal({ acknowledged: 1, rejected: [] });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Tells the server the SMS tool has stopped processing for the withdrawn purpose. One ack per system and event.

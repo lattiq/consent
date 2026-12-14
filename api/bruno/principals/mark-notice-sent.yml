@@ -1,0 +1,49 @@
+info:
+  name: "Mark Notice Sent"
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/principals/{{import_principal}}/notice-sent"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+    - name: Idempotency-Key
+      value: "bruno-{{run_id}}-notice"
+  body:
+    type: json
+    data: |-
+      {
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "channel": "sms",
+        "actor": { "type": "operator", "id": "OP-117" },
+        "recorded_by": { "subject": "OP-117" }
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Mark Notice Sent: status 201', () => {
+            expect(res.getStatus()).to.equal(201);
+        });
+
+        test('Mark Notice Sent: notice_sent event clears loan-offers-sms', () => {
+            const body = res.getBody();
+            expect(body.event.type).to.equal('notice_sent');
+            expect(body.cleared).to.include('loan-offers-sms');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Records that the s.5(2) notice went to `import_principal` and clears `notice_pending` on the
+  imported consents it covers. Scope `capture` or staff role `operator`, `compliance_owner`,
+  `administrator`. With a staff token `recorded_by` must be the token subject.

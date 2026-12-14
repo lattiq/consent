@@ -1,0 +1,49 @@
+info:
+  name: "Capture Without Key"
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{principal}}",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "choices": [
+          { "purpose": "loan-underwriting", "choice": "accept" },
+          { "purpose": "loan-offers-sms", "choice": "accept" },
+          { "purpose": "partner-cross-sell", "choice": "decline" }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Capture Without Key: status 401', () => {
+            expect(res.getStatus()).to.equal(401);
+        });
+
+        test('Capture Without Key: problem type unauthorized', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:unauthorized');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: no `Authorization` header is 401.

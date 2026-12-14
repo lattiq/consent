@@ -1,0 +1,50 @@
+info:
+  name: "Publish Unchanged Config"
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/config/versions"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {"previous_version": 0}
+  auth:
+    type: bearer
+    token: "{{staff_token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const bundle = bru.getVar('config_bundle');
+        req.setBody({ previous_version: Number(bru.getVar('config_version')), ...bundle });
+    - type: after-response
+      code: |-
+        test('Publish Unchanged Config: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Publish Unchanged Config: nothing new was published', () => {
+            expect(res.getBody().version).to.equal(Number(bru.getVar('config_version')));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Sends the current bundle back. It hashes to the version in force, so the server publishes
+  nothing and answers 200 with that version. A changed bundle would be 201 with
+  `previous_version + 1`. Real bundles come from `consent config publish`, which renders the
+  notices and messages from a config file. Staff roles `compliance_owner`, `administrator`.
+
+  The body is built in the pre-request script from `config_bundle`; the static body is a
+  placeholder.

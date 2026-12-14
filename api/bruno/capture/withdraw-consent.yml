@@ -1,0 +1,54 @@
+info:
+  name: "Withdraw Consent"
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+    - name: Idempotency-Key
+      value: "bruno-{{run_id}}-withdraw"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{principal}}",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "choices": [
+          { "purpose": "loan-offers-sms", "choice": "decline" }
+        ]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Withdraw Consent: status 201', () => {
+            expect(res.getStatus()).to.equal(201);
+        });
+
+        if (res.getStatus() === 201) {
+            bru.setVar('withdrawn_event_id', res.getBody().events[0].id);
+        }
+
+        test('Withdraw Consent: one withdrawn event', () => {
+            const events = res.getBody().events.map((e) => [e.type, e.purpose]);
+            expect(events).to.deep.equal([['withdrawn', 'loan-offers-sms']]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  The person withdraws `loan-offers-sms`. A decline needs no notice. The withdrawal reaches the
+  feed with `ack_required: true` for `sms-campaigns`. Stores `withdrawn_event_id`.

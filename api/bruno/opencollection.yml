@@ -1,0 +1,114 @@
+opencollection: 1.0.0
+
+info:
+  name: Consent
+  version: "0.1.0"
+config:
+  proxy:
+    inherit: true
+    config:
+      protocol: http
+      hostname: ""
+      port: ""
+      auth:
+        username: ""
+        password: ""
+      bypassProxy: ""
+
+request:
+  auth:
+    type: bearer
+    token: "{{app_key}}"
+  variables:
+    - name: run_id
+      value: ""
+    - name: principal
+      value: "BRUNO-{{run_id}}"
+    - name: import_principal
+      value: "BRUNO-{{run_id}}-imp"
+    - name: notice_id
+      value: onboarding
+    - name: language
+      value: en
+    - name: notice_version
+      value: ""
+    - name: notice_hash
+      value: ""
+    - name: config_version
+      value: ""
+    - name: given_event_id
+      value: ""
+    - name: withdrawn_event_id
+      value: ""
+    - name: feed_cursor
+      value: "0"
+    - name: feed_attempts
+      value: "0"
+  scripts:
+    - type: before-request
+      code: |-
+        // One run id per run, so principals and Idempotency-Keys are fresh and the
+        // collection can run again against the same database.
+        if (!bru.getVar('run_id')) {
+            bru.setVar('run_id', Date.now().toString(36));
+        }
+
+docs:
+  content: |-
+    API collection for the Consent Lifecycle Manager: capture, check, the change feed, evidence
+    export and verification, config and notices, and the compliance views. It covers every
+    operation in `api/openapi.yaml` and runs end to end against the example lending config.
+
+    ## Setup
+    - Start a server with `backend/examples/lending/config.yaml`, as in README steps 1 to 5 and 9
+      (the staff routes need `--oidc-issuer` and `--oidc-audience`).
+    - Copy `.env.example` to `.env` in this folder and fill in the two API keys and the staff
+      token. `.env` is git-ignored. Variables exported in the shell with the same names also work.
+    - Select the `local` environment. It points `base_url` at `http://localhost:8080` and
+      `metrics_url` at the admin listener on `http://127.0.0.1:9090`, and reads the secrets from
+      `.env` with `{{process.env.NAME}}`.
+    - From the command line: `make api-test`, or `cd api/bruno && bru run --env local`. Override
+      a value for one run with `--env-var base_url=http://localhost:18080`.
+
+    ## Credentials
+    - `app_key`: system `mobile-app`, scopes `capture,check,read`. The collection default.
+    - `sms_key`: system `sms-campaigns`, scopes `check,feed`. The Check and Feed folders.
+    - `staff_token`: an OIDC token with role `compliance_owner`. The Evidence and Compliance
+      folders, and the staff-only requests elsewhere. Locally, `backend/tools/devidp` mints one.
+    - Ops requests send no credential.
+
+    Folders set their own auth where it differs, and single requests override it where one
+    route needs another credential. The negative tests send no key, or the wrong one, on purpose.
+
+    ## Variables
+    - A collection script sets `run_id` once per run. `principal` (`BRUNO-<run_id>`),
+      `import_principal` and every `Idempotency-Key` derive from it, so a second run against the
+      same database starts clean.
+    - Requests chain values with `bru.setVar(...)`: Get Notice Hash fills `notice_version` and
+      `notice_hash`, Give Consent fills `given_event_id`, Withdraw Consent fills
+      `withdrawn_event_id`, Read Feed moves `feed_cursor`, Get Current Config fills
+      `config_version` and `config_bundle`, Export Evidence fills `evidence`.
+    - Run the folders in order for a full pass: Ops, Config, Capture, Check, Principals, Feed,
+      Evidence, Compliance. Later folders depend on the captures.
+
+    ## Errors
+    Errors are RFC 9457 `application/problem+json` with `type`
+    `urn:lattiq:consent:problem:<slug>`. A 422 lists every problem in `errors[]` with a JSON
+    pointer `field`. A 409 `capture_refused` lists each refusal with a `code`.
+
+    ## Route structure
+    - `/healthz`, `/readyz`, `/v1/jwks`: no authentication
+    - `/metrics`: the admin listener only, no authentication
+    - `/v1/captures`, `/v1/notices/{notice}`: record choices against a notice
+    - `/v1/checks`: validity checks by downstream systems
+    - `/v1/principals/...`: artefact, events, check log, notice sent, evidence
+    - `/v1/feed`, `/v1/feed/acks`: change feed and stop acknowledgements
+    - `/v1/config/versions`: published config versions
+    - `/v1/evidence/verify`, `/v1/stats`, `/v1/systems`: staff only
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git

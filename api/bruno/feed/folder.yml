@@ -1,0 +1,19 @@
+info:
+  name: "Feed (/v1/feed)"
+  type: folder
+  seq: 6
+
+request:
+  auth:
+    type: bearer
+    token: "{{sms_key}}"
+
+docs:
+  content: |-
+    The change feed and stop acknowledgements, with the SMS key (scope `feed`). A sequencer puts
+    new events on the feed every 250 ms, so Read Feed waits a moment and, if the withdrawal is not
+    there yet, reads again (up to 10 times) with `bru.runner.setNextRequest`. It pages forward
+    from `feed_cursor` (0 on a fresh run) and stores `next_cursor` back.
+
+    Acknowledge Withdrawal sends `withdrawn_event_id` from the Capture folder.
+  type: text/markdown

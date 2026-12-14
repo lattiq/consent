@@ -1,0 +1,12 @@
+name: local
+variables:
+  - name: base_url
+    value: http://localhost:8080
+  - name: metrics_url
+    value: http://127.0.0.1:9090
+  - name: app_key
+    value: "{{process.env.CONSENT_APP_KEY}}"
+  - name: sms_key
+    value: "{{process.env.CONSENT_SMS_KEY}}"
+  - name: staff_token
+    value: "{{process.env.CONSENT_STAFF_TOKEN}}"

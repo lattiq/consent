@@ -1,0 +1,18 @@
+info:
+  name: "Config (/v1/config, /v1/notices)"
+  type: folder
+  seq: 2
+
+request:
+  auth: inherit
+
+docs:
+  content: |-
+    Published config versions and notice texts. The notice read uses the app key (scope `read`).
+    The version list and publish need a staff token, so those requests override auth with
+    `staff_token` (role `compliance_owner`).
+
+    Get Current Config stores the bundle in `config_bundle` and the version in `config_version`.
+    Publish Unchanged Config sends that bundle back: the server sees it hashes to the version in
+    force and answers 200 without publishing, so the run changes nothing.
+  type: text/markdown

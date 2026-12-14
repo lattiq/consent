@@ -1,0 +1,55 @@
+info:
+  name: "Capture Bad Principal"
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "bad id",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "choices": [
+          { "purpose": "loan-underwriting", "choice": "accept" },
+          { "purpose": "loan-offers-sms", "choice": "accept" },
+          { "purpose": "partner-cross-sell", "choice": "decline" }
+        ]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Capture Bad Principal: status 422', () => {
+            expect(res.getStatus()).to.equal(422);
+        });
+
+        test('Capture Bad Principal: problem type principal_invalid', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:principal_invalid');
+        });
+
+        test('Capture Bad Principal: error points at /principal', () => {
+            const fields = res.getBody().errors.map((e) => e.field);
+            expect(fields).to.include('/principal');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: a principal with a space breaks the id pattern. 422 lists each problem with its JSON pointer `field`.

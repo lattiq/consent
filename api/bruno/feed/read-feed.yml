@@ -1,0 +1,83 @@
+info:
+  name: "Read Feed"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/feed?cursor={{feed_cursor}}&limit=1000"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // The sequencer runs every 250 ms. Give it a moment before each read.
+        await bru.sleep(500);
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        const target = bru.getVar('withdrawn_event_id');
+        const entry = (body.items || []).find((i) => i.event.id === target);
+        const attempts = Number(bru.getVar('feed_attempts') || 0);
+
+        if (!entry && res.getStatus() === 200 && attempts < 10) {
+            // Not on the feed yet, or on a later page: move the cursor on and read again.
+            bru.setVar('feed_cursor', body.next_cursor);
+            bru.setVar('feed_attempts', attempts + 1);
+            bru.runner.setNextRequest('Read Feed');
+        } else {
+            bru.setVar('feed_attempts', 0);
+        }
+
+        test('Read Feed: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Read Feed: next_cursor and head are numbers', () => {
+            expect(body.next_cursor).to.be.a('number');
+            expect(body.head).to.be.a('number');
+        });
+
+        if (entry || attempts >= 10) {
+            test('Read Feed: withdrawal is on the feed and needs an ack', () => {
+                expect(entry, 'withdrawn event on the feed').to.exist;
+                expect(entry.ack_required).to.equal(true);
+                expect(entry.event.type).to.equal('withdrawn');
+                expect(entry.event.purpose).to.equal('loan-offers-sms');
+            });
+        }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+examples:
+  - name: "OK"
+    request:
+      url: "{{base_url}}/v1/feed?cursor={{feed_cursor}}&limit=1000"
+      method: GET
+    response:
+      status: 200
+      statusText: "OK"
+      headers:
+        - name: Content-Type
+          value: application/json
+      body:
+        type: json
+        data: |-
+          {
+            "items": [
+              { "seq": 9, "ack_required": true, "event": { "id": "01a11b78-3921-7353-8b4e-6ba8b3e9b7af", "type": "withdrawn", "principal": "CUST-1001", "purpose": "loan-offers-sms" } }
+            ],
+            "next_cursor": 9,
+            "head": 9
+          }
+
+docs: |-
+  Events with `seq` in `(cursor, cursor + 100000]` for the purposes `sms-campaigns` is mapped
+  to, plus `config_published` and messages addressed to it. Store `next_cursor` durably and
+  pass it as `cursor` next time. Requires scope `feed`.

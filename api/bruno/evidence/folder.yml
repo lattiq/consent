@@ -1,0 +1,19 @@
+info:
+  name: "Evidence (/v1/principals/{principal}/evidence, /v1/evidence/verify)"
+  type: folder
+  seq: 7
+
+request:
+  auth:
+    type: bearer
+    token: "{{staff_token}}"
+
+docs:
+  content: |-
+    Signed evidence for a dispute. Both routes are staff only, so the folder uses `staff_token`
+    (role `compliance_owner`, `auditor` or `administrator`).
+
+    Export Evidence stores the whole document in `evidence`. Verify Evidence sends it back and
+    expects every check to pass; Verify Tampered Evidence changes one event and expects a failure.
+    The same document verifies offline with `consent evidence verify` and the key set from Get JWKS.
+  type: text/markdown

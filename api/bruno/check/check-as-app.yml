@@ -1,0 +1,43 @@
+info:
+  name: "Check As App"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/checks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principals": ["{{principal}}"],
+        "purposes": ["loan-underwriting"]
+      }
+  auth:
+    type: bearer
+    token: "{{app_key}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Check As App: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Check As App: loan-underwriting valid on consent', () => {
+            expect(res.getBody().results[0]).to.include({ valid: true, basis: 'consent' });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  The app key (system `mobile-app`, mapped to `loan-underwriting`) checks the mandatory purpose, which is still valid.

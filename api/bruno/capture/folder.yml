@@ -1,0 +1,22 @@
+info:
+  name: "Capture (/v1/captures)"
+  type: folder
+  seq: 3
+
+request:
+  auth: inherit
+
+docs:
+  content: |-
+    Record choices: give, change, withdraw and import go through the one capture endpoint. The
+    folder uses the app key (scope `capture`).
+
+    Get Notice Hash stores `notice_version` and `notice_hash`; Give Consent sends them with an
+    `Idempotency-Key` and stores the given event id. The replay requests send the same key to show
+    idempotency. Withdraw Consent declines `loan-offers-sms` and stores `withdrawn_event_id`,
+    which the Feed folder acknowledges. Import Legacy Consent records a consent for
+    `import_principal` that the Principals folder then marks as noticed.
+
+    The negative requests show the documented errors: 401 without a key, 403 with a key that lacks
+    the scope, 422 for a malformed principal, 409 `capture_refused` for a pre-selected choice.
+  type: text/markdown

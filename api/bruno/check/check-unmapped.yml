@@ -1,0 +1,41 @@
+info:
+  name: "Check Unmapped Purpose"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/checks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principals": ["{{principal}}"],
+        "purposes": ["loan-underwriting"]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Check Unmapped Purpose: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Check Unmapped Purpose: not_mapped for sms-campaigns', () => {
+            expect(res.getBody().results[0]).to.include({ valid: false, reason: 'not_mapped' });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `sms-campaigns` is not mapped to `loan-underwriting`, so the answer is `not_mapped` even though consent is active.

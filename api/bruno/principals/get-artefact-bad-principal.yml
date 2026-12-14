@@ -1,0 +1,32 @@
+info:
+  name: "Get Artefact Bad Principal"
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/principals/bad%20id"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Get Artefact Bad Principal: status 400', () => {
+            expect(res.getStatus()).to.equal(400);
+        });
+
+        test('Get Artefact Bad Principal: problem type bad_request', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:bad_request');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: a malformed principal in the path is 400 `bad_request`.

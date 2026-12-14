@@ -1,0 +1,36 @@
+info:
+  name: "List Principals"
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/principals?purpose=loan-offers-sms&notice_pending=true&limit=1000"
+  auth:
+    type: bearer
+    token: "{{staff_token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('List Principals: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('List Principals: the imported principal awaits its notice', () => {
+            const ids = res.getBody().items.map((i) => i.principal);
+            expect(ids).to.include(bru.interpolate('{{import_principal}}'));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Principals with a consent row for a purpose, filtered by `state`, `notice_pending` or
+  `stale_notice`. Here: imported consents still waiting for the s.5(2) notice. `never_asked` is
+  not listable. Staff roles `compliance_owner`, `auditor`, `administrator`.

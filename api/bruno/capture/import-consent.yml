@@ -1,0 +1,52 @@
+info:
+  name: "Import Legacy Consent"
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+    - name: Idempotency-Key
+      value: "bruno-{{run_id}}-import"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{import_principal}}",
+        "actor": { "type": "principal" },
+        "channel": "web",
+        "method": "import",
+        "import": { "source": "legacy-crm", "original_at": "2026-03-01T10:00:00+05:30" },
+        "choices": [
+          { "purpose": "loan-offers-sms", "choice": "accept" }
+        ]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Import Legacy Consent: status 201', () => {
+            expect(res.getStatus()).to.equal(201);
+        });
+
+        test('Import Legacy Consent: imported and awaiting the s.5(2) notice', () => {
+            const body = res.getBody();
+            expect(body.events[0].type).to.equal('imported');
+            expect(body.artefact.purposes['loan-offers-sms'].notice_pending).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Imports a consent collected before adoption for `import_principal`. It stays
+  `notice_pending` until Mark Notice Sent in the Principals folder records the s.5(2) notice.

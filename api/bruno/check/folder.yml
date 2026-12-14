@@ -1,0 +1,18 @@
+info:
+  name: "Check (/v1/checks)"
+  type: folder
+  seq: 4
+
+request:
+  auth:
+    type: bearer
+    token: "{{sms_key}}"
+
+docs:
+  content: |-
+    Validity checks by downstream systems. The folder uses the SMS key (`sms-campaigns`, scope
+    `check`); Check As App overrides it with the app key. The caller is the system on the key,
+    and with `mapped_systems_only` a system sees only the purposes it is mapped to.
+
+    Run after the Capture folder: `loan-offers-sms` is withdrawn by then.
+  type: text/markdown

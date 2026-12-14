@@ -240,6 +240,7 @@ pg_ctl -D ./pgdata stop
 | [docs/traceability.md](docs/traceability.md) | each requirement, its code and its test |
 | [docs/channels](docs/channels) and [docs/checklists](docs/checklists) | per-channel capture patterns and review checklists |
 | [api/openapi.yaml](api/openapi.yaml) | the HTTP contract |
+| [api/bruno](api/bruno) | a Bruno collection for every operation, run with `make api-test` |
 | [deploy/README.md](deploy/README.md) | Compose, Helm, alerts, releases |
 | `sdk/go`, `sdk/java`, `sdk/python`, `sdk/typescript` | clients and offline verifiers |
 

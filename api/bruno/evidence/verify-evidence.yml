@@ -1,0 +1,65 @@
+info:
+  name: "Verify Evidence"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/evidence/verify"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {}
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        req.setBody(bru.getVar('evidence'));
+    - type: after-response
+      code: |-
+        test('Verify Evidence: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Verify Evidence: ok with no failures', () => {
+            const body = res.getBody();
+            expect(body.ok).to.equal(true);
+            expect(body.failures).to.deep.equal([]);
+            expect(body.checks).to.include.members(['signature', 'event_hashes', 'chain_links', 'chain_head']);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+examples:
+  - name: "OK"
+    request:
+      url: "{{base_url}}/v1/evidence/verify"
+      method: POST
+    response:
+      status: 200
+      statusText: "OK"
+      headers:
+        - name: Content-Type
+          value: application/json
+      body:
+        type: json
+        data: |-
+          {
+            "ok": true,
+            "checks": ["signature", "event_hashes", "chain_links", "chain_head", "artefact_signature", "notice_hashes", "artefact_derivation"],
+            "failures": []
+          }
+
+docs: |-
+  Checks the signature, every event hash, chain links and head, notice hashes, and that the
+  artefact matches the events. The body is set in the pre-request script from `evidence`.

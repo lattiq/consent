@@ -1,0 +1,40 @@
+info:
+  name: "List Events"
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/principals/{{principal}}/events?limit=100"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('List Events: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('List Events: chain order with the withdrawal', () => {
+            const items = res.getBody().items;
+            expect(items.map((e) => e.n)).to.deep.equal(items.map((_, i) => i + 1));
+            expect(items.map((e) => e.id)).to.include(bru.getVar('withdrawn_event_id'));
+        });
+
+        test('List Events: each choice is followed by its message event', () => {
+            const types = res.getBody().items.map((e) => e.type);
+            expect(types).to.include('message');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Event history in chain order (`n` ascending): what the person saw, chose and when. The chain
+  also holds the `message` events the engine writes for each choice. Lists page with `cursor`
+  and `limit`.

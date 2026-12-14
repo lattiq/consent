@@ -1,0 +1,52 @@
+info:
+  name: "Replay With Different Body"
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+    - name: Idempotency-Key
+      value: "bruno-{{run_id}}-give"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{principal}}",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "choices": [
+          { "purpose": "loan-underwriting", "choice": "accept" },
+          { "purpose": "loan-offers-sms", "choice": "accept" },
+          { "purpose": "partner-cross-sell", "choice": "accept" }
+        ]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Replay With Different Body: status 422', () => {
+            expect(res.getStatus()).to.equal(422);
+        });
+
+        test('Replay With Different Body: problem type idempotency_mismatch', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:idempotency_mismatch');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: the same `Idempotency-Key` with a different body is 422 `idempotency_mismatch`.

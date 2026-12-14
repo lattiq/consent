@@ -1,0 +1,66 @@
+info:
+  name: "Check As SMS Tool"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/checks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principals": ["{{principal}}", "{{principal}}-never"],
+        "purposes": ["loan-offers-sms"]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Check As SMS Tool: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Check As SMS Tool: withdrawn, then never asked', () => {
+            const results = res.getBody().results;
+            expect(results).to.have.lengthOf(2);
+            expect(results[0]).to.include({ valid: false, reason: 'withdrawn' });
+            expect(results[1]).to.include({ valid: false, reason: 'never_asked' });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+examples:
+  - name: "OK"
+    request:
+      url: "{{base_url}}/v1/checks"
+      method: POST
+    response:
+      status: 200
+      statusText: "OK"
+      headers:
+        - name: Content-Type
+          value: application/json
+      body:
+        type: json
+        data: |-
+          {
+            "results": [
+              { "principal": "CUST-1001", "purpose": "loan-offers-sms", "valid": false, "reason": "withdrawn" },
+              { "principal": "CUST-2002", "purpose": "loan-offers-sms", "valid": false, "reason": "never_asked" }
+            ]
+          }
+
+docs: |-
+  The SMS tool asks before sending. One result per principal per purpose, in request order.
+  Every result is logged; List Principal Checks shows the log.

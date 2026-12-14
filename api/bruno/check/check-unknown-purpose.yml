@@ -1,0 +1,42 @@
+info:
+  name: "Check Unknown Purpose"
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/checks"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principals": ["{{principal}}"],
+        "purposes": ["ghost"]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Check Unknown Purpose: status 400', () => {
+            expect(res.getStatus()).to.equal(400);
+        });
+
+        test('Check Unknown Purpose: problem type purpose_unknown', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:purpose_unknown');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: a purpose the config does not define is a caller bug, 400 `purpose_unknown`, and nothing is logged.

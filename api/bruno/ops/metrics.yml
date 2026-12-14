@@ -1,0 +1,32 @@
+info:
+  name: "Metrics"
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{metrics_url}}/metrics"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Metrics: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Metrics: Prometheus text with consent series', () => {
+            expect(res.getBody()).to.be.a('string').and.contain('# TYPE');
+            expect(res.getBody()).to.contain('consent_');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Prometheus text exposition from the admin listener (`--metrics-addr`). It is not on the API
+  port, so `metrics_url` points at that listener. No auth: keep the port private.

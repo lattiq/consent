@@ -1,0 +1,36 @@
+info:
+  name: "List Config Versions"
+  type: http
+  seq: 3
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/config/versions"
+  auth:
+    type: bearer
+    token: "{{staff_token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('List Config Versions: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('List Config Versions: newest first with hash', () => {
+            const items = res.getBody().items;
+            expect(items).to.be.an('array').that.is.not.empty;
+            expect(items[0].hash).to.match(/^sha256:[0-9a-f]{64}$/);
+            expect(items[0].published_by).to.be.a('string');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Every published version, newest first: who published what and when. Staff roles `compliance_owner`, `auditor`, `administrator`.

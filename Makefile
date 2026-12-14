@@ -1,5 +1,5 @@
 .PHONY: help install build dev run debug test format lint check fix clean version patch minor major release-version \
-	openapi-lint frontend-install frontend-check web-test console-test content-check fixture sdk-test bench docker helm-lint
+	openapi-lint api-test frontend-install frontend-check web-test console-test content-check fixture sdk-test bench docker helm-lint
 
 GO ?= go
 # The server is the Go module in backend/. Go commands run there with -C.
@@ -7,6 +7,8 @@ BE := $(GO) -C backend
 TOOL = $(BE) tool -modfile=tools/tools.mod
 BINARY_NAME ?= consent
 REDOCLY := @redocly/cli@1.34
+BRU ?= npx --yes @usebruno/cli@4.2.1
+BRU_ARGS ?=
 
 # Version management
 CURRENT_VERSION := $(shell git describe --tags --exact-match 2>/dev/null || git describe --tags 2>/dev/null || echo "v0.0.0")
@@ -108,6 +110,9 @@ major: ## Bump major version and create tag
 
 openapi-lint: ## Lint api/openapi.yaml
 	npx --yes $(REDOCLY) lint api/openapi.yaml
+
+api-test: ## Run the Bruno collection against a running server (see api/bruno)
+	cd api/bruno && $(BRU) run --env local $(BRU_ARGS)
 
 frontend-install: ## Install the frontend lint and type-check tools
 	cd frontend && npm ci

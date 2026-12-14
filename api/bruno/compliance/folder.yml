@@ -1,0 +1,15 @@
+info:
+  name: "Compliance (/v1/stats, /v1/systems)"
+  type: folder
+  seq: 8
+
+request:
+  auth:
+    type: bearer
+    token: "{{staff_token}}"
+
+docs:
+  content: |-
+    Counts and feed health for the compliance owner, with `staff_token`. Run after the Feed folder:
+    by then `sms-campaigns` has read the feed and acknowledged the withdrawal.
+  type: text/markdown

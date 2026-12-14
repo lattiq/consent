@@ -1,0 +1,68 @@
+info:
+  name: "Get Notice"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/notices/{{notice_id}}?lang={{language}}"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Get Notice: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('Get Notice: text, hash and purposes', () => {
+            const body = res.getBody();
+            expect(body.id).to.equal(bru.getVar('notice_id') || 'onboarding');
+            expect(body.hash).to.match(/^sha256:[0-9a-f]{64}$/);
+            expect(body.text).to.be.a('string').that.is.not.empty;
+            expect(body.purposes).to.be.an('array').that.is.not.empty;
+            expect(body.current).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+examples:
+  - name: "OK"
+    request:
+      url: "{{base_url}}/v1/notices/{{notice_id}}?lang={{language}}"
+      method: GET
+    response:
+      status: 200
+      statusText: "OK"
+      headers:
+        - name: Content-Type
+          value: application/json
+      body:
+        type: json
+        data: |-
+          {
+            "id": "onboarding",
+            "version": 5,
+            "language": "en",
+            "languages": ["en", "hi", "mr"],
+            "hash": "sha256:d55694c4899e69a847ef3eb9dc2f7c8a6dd18397977f5bd5581021b927c12b6b",
+            "text": "# How Acme Lending Pvt Ltd uses your personal data\n\n...",
+            "display_placeholders": [],
+            "purposes": [
+              { "id": "loan-offers-sms", "version": 1, "mandatory": false, "legal_basis": "consent", "label": "Loan offers by SMS", "description": "...", "data_items": ["Mobile number"] }
+            ],
+            "links": { "withdraw": "https://acme-lending.example/consent", "rights": "https://acme-lending.example/privacy/rights", "complain_to_board": "https://dpb.gov.in/complaint" },
+            "policy": { "preselect_optional": false, "explicit_accept_mandatory": true },
+            "current": true
+          }
+
+docs: |-
+  The notice text a screen shows, with the hash a capture must submit. Defaults to the current
+  version; add `&version=` for an older one. Scope `read` or `capture`, or any staff role.
+  The Capture folder reads it again to chain the hash into the capture.

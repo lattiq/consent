@@ -1,0 +1,54 @@
+info:
+  name: "Capture Preselected Choice"
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/captures"
+  headers:
+    - name: Content-Type
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "principal": "{{principal}}-pre",
+        "actor": { "type": "principal" },
+        "channel": "app",
+        "method": "screen",
+        "notice": { "id": "{{notice_id}}", "version": {{notice_version}}, "language": "{{language}}", "hash": "{{notice_hash}}" },
+        "choices": [
+          { "purpose": "partner-cross-sell", "choice": "accept", "preselected": true }
+        ]
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('Capture Preselected Choice: status 409', () => {
+            expect(res.getStatus()).to.equal(409);
+        });
+
+        test('Capture Preselected Choice: problem type capture_refused', () => {
+            expect(res.getHeader('content-type')).to.contain('application/problem+json');
+            expect(res.getBody().type).to.equal('urn:lattiq:consent:problem:capture_refused');
+        });
+
+        test('Capture Preselected Choice: refused as preselection_not_allowed', () => {
+            const codes = res.getBody().errors.map((e) => e.code);
+            expect(codes).to.include('preselection_not_allowed');
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Negative test: the example config sets `preselect_optional: false`, so a pre-selected accept
+  is refused with 409 `capture_refused` and the code `preselection_not_allowed`.
