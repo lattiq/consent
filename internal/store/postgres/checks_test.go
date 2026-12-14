@@ -29,6 +29,9 @@ func TestLogChecksAndChecksOf(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	base := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
+	// The migration creates partitions only for the current and next month, so a fixed past
+	// date needs its partition created here.
+	must(t, s.EnsureCheckPartition(ctx, base))
 	for i := range 5 {
 		must(t, s.LogChecks(ctx, "crm", base.Add(time.Duration(i)*time.Minute), []consent.Result{
 			{Principal: "p1", Purpose: "a", Valid: true},
@@ -103,6 +106,7 @@ func TestDigestDay(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	must(t, s.EnsureCheckPartition(ctx, day))
 	ist := time.FixedZone("IST", 5*3600+1800)
 	must(t, s.LogChecks(ctx, "crm", time.Date(2026, 10, 8, 23, 59, 59, 999999000, time.UTC), []consent.Result{{Principal: "p2", Purpose: "a", Valid: true}}))
 	must(t, s.LogChecks(ctx, "sms", time.Date(2026, 10, 8, 9, 30, 0, 123456000, ist), []consent.Result{
