@@ -1,5 +1,5 @@
 .PHONY: help install build dev run debug test format lint check fix clean version patch minor major release-version \
-	openapi-lint api-test frontend-install frontend-check web-test console-test content-check fixture sdk-test bench docker helm-lint
+	openapi-lint api-test quickstart quickstart-down frontend-install frontend-check web-test console-test content-check fixture sdk-test bench docker helm-lint
 
 GO ?= go
 # The server is the Go module in backend/. Go commands run there with -C.
@@ -113,6 +113,12 @@ openapi-lint: ## Lint api/openapi.yaml
 
 api-test: ## Run the Bruno collection against a running server (see api/bruno)
 	cd api/bruno && $(BRU) run --env local $(BRU_ARGS)
+
+quickstart: ## Start a local server with the API reference in Docker (http://127.0.0.1:8080/docs)
+	docker compose -f deploy/compose/quickstart.yml up --build
+
+quickstart-down: ## Stop the Docker quickstart and delete its data and keys
+	docker compose -f deploy/compose/quickstart.yml down -v
 
 frontend-install: ## Install the frontend lint and type-check tools
 	cd frontend && npm ci

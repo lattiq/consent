@@ -3,7 +3,7 @@
 **Audience:** engineers who connect screens and downstream systems.  
 **Scope:** capture, check and feed from application code, and the SDKs.
 
-Three jobs: record what people choose, ask before using data, and stop when people withdraw. The examples use the server and keys from the [quickstart](../../README.md). The full contract is [api/openapi.yaml](../../api/openapi.yaml). To browse it and send requests from a web page, start the server with `--docs` and open http://localhost:8080/docs.
+Three jobs: record what people choose, ask before using data, and stop when people withdraw. The examples use the server and keys from the [quickstart](../../README.md). The full contract is [api/openapi.yaml](../../api/openapi.yaml). To browse it and send requests from a web page, start the server with `--docs` and open http://localhost:8080/docs. `make quickstart` does this for you.
 
 ## 1. Capture from a screen
 

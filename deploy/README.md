@@ -46,6 +46,10 @@ The image runs as user 65532 and compose mounts the key file with its host owner
 
 The config is mounted read-only from `CONSENT_CONFIG_DIR` (default `backend/examples/lending`, expecting `config.yaml` inside). Set `POSTGRES_PASSWORD` outside local use.
 
+## Docker Compose quickstart
+
+`compose/quickstart.yml` is for trying the API on one machine, not for running it. It starts Postgres, a setup step that migrates and creates a signing key and a demo key on first run, and one server with `--docs`. The setup step prints a link to `/docs` that carries the demo key. It builds the `quickstart` target of the Dockerfile, which adds a shell for the setup step to the server binary; that image is never published. The port is bound to 127.0.0.1. Run it with `make quickstart` and remove it, keys included, with `make quickstart-down`.
+
 ## Helm
 
 Create the two Secrets first; the migrate hook runs before the chart's own resources.

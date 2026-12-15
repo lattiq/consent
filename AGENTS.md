@@ -57,6 +57,7 @@ A Makefile wraps the commands. Run `make help` for the list.
 | `make lint` | golangci-lint |
 | `make check` | Lint and test. Run it before every commit. |
 | `make api-test` | Run the Bruno collection in `api/bruno/` against a running server. Secrets come from `api/bruno/.env` (see `.env.example`). |
+| `make quickstart` | Start Postgres and a server with the lending example in Docker, with the API reference at http://127.0.0.1:8080/docs and a demo key. `make quickstart-down` removes it. |
 | `make fix` | Format, apply lint fixes, tidy modules |
 | `make version` | Show the version and commit |
 

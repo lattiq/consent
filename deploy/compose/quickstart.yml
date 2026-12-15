@@ -1,0 +1,87 @@
+# One-command quickstart: a server with the lending example and the API reference with Try it.
+#
+#   docker compose -f deploy/compose/quickstart.yml up --build     (or: make quickstart)
+#
+# The setup service prints a link to http://127.0.0.1:8080/docs that carries a demo key, so
+# Try it works at once. The API is on the same port.
+#
+# For trying the API on your own machine only. The port is bound to 127.0.0.1, the database
+# password is fixed and the demo key is printed. Never expose it.
+# `docker compose -f deploy/compose/quickstart.yml down -v` removes everything, keys included.
+name: consent-quickstart
+
+x-image: &image
+  image: consent:quickstart
+  build:
+    context: ../../backend
+    target: quickstart
+  environment:
+    CONSENT_DB_URL: postgres://consent:consent@postgres:5432/consent?sslmode=disable
+    CONSENT_SIGNING_KEY_FILE: /state/signing.key
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: consent
+      POSTGRES_PASSWORD: consent
+      POSTGRES_DB: consent
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U consent -d consent"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Migrates, then creates the signing key and one demo key on the first run only.
+  setup:
+    <<: *image
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-euc"]
+    command:
+      - |
+        consent migrate
+        if [ ! -s /state/signing.key ]; then
+          consent keys create signing > /state/signing.key.new
+          mv /state/signing.key.new /state/signing.key
+        fi
+        if [ ! -s /state/demo.key ]; then
+          consent keys create api --system mobile-app --scopes capture,check,feed,read > /state/demo.key.new
+          mv /state/demo.key.new /state/demo.key
+        fi
+        chown 65532:65532 /state/signing.key /state/demo.key
+        chmod 600 /state/signing.key /state/demo.key
+        echo
+        echo "Demo key for system mobile-app (scopes capture, check, feed, read):"
+        echo "  $$(cat /state/demo.key)"
+        echo
+        echo "Open the API reference with the key filled in:"
+        echo "  http://127.0.0.1:${QUICKSTART_PORT:-8080}/docs#key=$$(cat /state/demo.key)"
+    volumes:
+      - state:/state
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  consent:
+    <<: *image
+    command: ["serve", "--addr", ":8080", "--metrics-addr", ":8081", "--docs", "--config", "/etc/consent/config.yaml"]
+    ports:
+      - "127.0.0.1:${QUICKSTART_PORT:-8080}:8080"
+    volumes:
+      - ../../backend/examples/lending:/etc/consent:ro
+      - state:/state:ro
+    healthcheck:
+      test: ["CMD", "consent", "healthcheck"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  state:

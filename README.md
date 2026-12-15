@@ -6,7 +6,23 @@ It keeps every consent choice as a hash-chained, signed event. Your systems ask 
 
 It is for data fiduciaries that need consent management without buying a platform: lenders, insurers, fintechs and others who run their own infrastructure. You bring a config file that lists your purposes and notices. The server does the rest.
 
+## Try it in two minutes (Docker)
+
+You need Docker with Compose. From the repository root:
+
+```
+make quickstart
+```
+
+This builds the server, starts Postgres, loads the [lending example](backend/examples/lending) config and creates a demo key. The output ends with a link to **http://127.0.0.1:8080/docs** that carries the key. Open it: the API reference, with a Test button on every operation and the key already filled in, so you can send real requests straight away. Start with `GET /notices/{notice}` (`onboarding`, `en`), then `POST /captures` and `POST /checks`.
+
+The API is on the same port, and the demo key is printed in the output, so curl and the SDKs work too. `make quickstart-down` stops it and deletes its data. Everything listens on 127.0.0.1 only. The demo key belongs to the system `mobile-app` with every system scope, and staff routes are not set up here; the quickstart below covers them.
+
+Without make: `docker compose -f deploy/compose/quickstart.yml up --build`.
+
 ## Quickstart (15 minutes, no Docker)
+
+This walks through every step by hand, including staff tokens and evidence export.
 
 
 Run every command from the repository root. You need Go 1.26, Node 22 or later, curl, Python 3 (for pretty-printing) and the Postgres 16 server and client tools (`initdb`, `pg_ctl`, `psql`, `createdb`). On macOS: `brew install postgresql@16`. On Debian or Ubuntu: `sudo apt install postgresql-16`, then `export PATH=/usr/lib/postgresql/16/bin:$PATH`. Without a package manager, any Postgres 16 you can reach works: skip step 2, set `CONSENT_DB_URL` to it in step 3, and run the one `psql` command in step 3 from any machine that has it.
