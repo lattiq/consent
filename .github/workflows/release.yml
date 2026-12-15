@@ -55,11 +55,11 @@ jobs:
           pattern: consent-*
           merge-multiple: true
       - run: sha256sum consent_*.tar.gz > SHA256SUMS
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: sign checksums
         run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
       - name: sbom
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: spdx-json
@@ -111,7 +111,7 @@ jobs:
             VERSION=${{ steps.ref.outputs.version }}
             COMMIT=${{ github.sha }}
       - if: steps.ref.outputs.registry != ''
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: sign image
         if: steps.ref.outputs.registry != ''
         env:
@@ -119,7 +119,7 @@ jobs:
         run: cosign sign --yes "${IMAGE}"
       - name: sbom
         if: steps.ref.outputs.registry != ''
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.ref.outputs.registry }}@${{ steps.build.outputs.digest }}
           format: spdx-json
