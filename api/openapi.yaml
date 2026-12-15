@@ -1049,7 +1049,7 @@ paths:
 
   /metrics:
     servers:
-      - url: http://127.0.0.1:9090
+      - url: http://127.0.0.1:8081
         description: The admin listener (`--metrics-addr`). Metrics are never served on the API listener.
     get:
       tags: [ops]

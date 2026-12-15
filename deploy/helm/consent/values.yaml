@@ -40,7 +40,7 @@ service:
   port: 80
 
 # The admin listener serves /metrics. It is never exposed by the Service.
-adminPort: 9090
+adminPort: 8081
 
 resources:
   requests: {cpu: 250m, memory: 256Mi}

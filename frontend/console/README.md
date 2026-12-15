@@ -26,7 +26,7 @@ Every request ends after 30 seconds, and requests still running when you move to
 
 Offline demo with fake data built from the OpenAPI examples, run from `frontend/`:
 
-    node console/demo/server.mjs      # http://127.0.0.1:8788
+    node console/demo/server.mjs      # http://127.0.0.1:8083
 
 ## Authentication
 

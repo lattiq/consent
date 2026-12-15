@@ -181,7 +181,7 @@ Stop the server from step 5 (Ctrl-C) and start it again with the provider's issu
 
 ```
 ./consent serve --signing-key-file signing.key --config backend/examples/lending/config.yaml \
-  --oidc-issuer http://127.0.0.1:9099 --oidc-audience consent-dev
+  --oidc-issuer http://127.0.0.1:8084 --oidc-audience consent-dev
 ```
 
 Back in the first terminal:
@@ -203,8 +203,8 @@ Verification needs no server and no database. See [docs/guides/evidence.md](docs
 The screens are plain files. Each demo serves them next to a fake of the API, so they run without the server above:
 
 ```
-node frontend/web/demo/server.mjs       # http://127.0.0.1:8787   notice, /manage.html, /demo/banner.html
-node frontend/console/demo/server.mjs   # http://127.0.0.1:8788   the compliance console
+node frontend/web/demo/server.mjs       # http://127.0.0.1:8082   notice, /manage.html, /demo/banner.html
+node frontend/console/demo/server.mjs   # http://127.0.0.1:8083   the compliance console
 ```
 
 The demo servers are a fake API for looking at the screens. They are not the engine and record nothing. To point the notice component at the real server from steps 1 to 9, run the 25-line proxy in [docs/guides/integrate.md](docs/guides/integrate.md#1-capture-from-a-screen) with `CONSENT_KEY=$APP_KEY`, serve it on the same origin as your page, and set the element's `notice-url` and `capture-url` to the proxy's `/consent/notices/onboarding` and `/consent/captures`. More in [frontend/web/README.md](frontend/web/README.md) and [frontend/console/README.md](frontend/console/README.md).

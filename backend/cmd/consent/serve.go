@@ -78,7 +78,7 @@ func parseServe(args []string, stderr io.Writer) (*serveOptions, error) {
 		oidcAud     = f.str("oidc-audience", "", "audience staff tokens must be issued for")
 		rolesClaim  = f.str("roles-claim", "roles", "claim holding staff roles; a dotted name descends into objects")
 		addr        = f.str("addr", ":8080", "API listen address")
-		metricsAddr = f.str("metrics-addr", "127.0.0.1:9090", "admin listen address serving /metrics; keep it private")
+		metricsAddr = f.str("metrics-addr", "127.0.0.1:8081", "admin listen address serving /metrics; keep it private")
 		dbURL       = f.str("db-url", "", "Postgres URL of the primary, connecting as the app role")
 		replicaURL  = f.str("replica-url", "", "optional Postgres URL of a read replica for listings, stats and exports")
 		keyURI      = f.str("signing-key-uri", "", "where the Ed25519 signing key is: file://<path> or env://<NAME>, either holding a PKCS#8 PEM")

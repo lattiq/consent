@@ -63,7 +63,7 @@ The notice response drives the screen: `policy` decides pre-selection, `language
 Run these from `frontend/`:
 
 ```
-node web/demo/server.mjs      # http://127.0.0.1:8787 : notice, /demo/banner.html, /manage.html
+node web/demo/server.mjs      # http://127.0.0.1:8082 : notice, /demo/banner.html, /manage.html
 node --test web/test          # under 10 s, no network
 ```
 

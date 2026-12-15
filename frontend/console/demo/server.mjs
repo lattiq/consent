@@ -1,5 +1,5 @@
 // Offline demo: serves console/ and a fake /v1 built from the examples in api/openapi.yaml. In-memory, stdlib only.
-//   node console/demo/server.mjs        then open http://127.0.0.1:8788
+//   node console/demo/server.mjs        then open http://127.0.0.1:8083
 // A demo double, not the engine: it checks nothing about tokens, and /evidence/verify only checks the document shape.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -435,13 +435,13 @@ export function createDemo() {
   };
 }
 
-export function start(port = 8788, host = '127.0.0.1') {
+export function start(port = 8083, host = '127.0.0.1') {
   const server = createServer(createDemo());
   return new Promise(ok => server.listen(port, host, () => ok(server)));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = await start(Number(process.env.PORT ?? 8788));
+  const server = await start(Number(process.env.PORT ?? 8083));
   console.log(
     `Consent console demo on http://127.0.0.1:${server.address().port}`
   );

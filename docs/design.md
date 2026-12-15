@@ -618,7 +618,7 @@ Benchmark publishes: single check p50/p99, 100x5 batch p99, capture p99, feed re
 
 All three signals use OpenTelemetry ([ADR 0013](adr/0013-opentelemetry-metrics.md)), with one resource on each: `service.name` (`consent`, or `OTEL_SERVICE_NAME`), `service.version`, `deployment.environment.name` (`--environment`), the SDK and host attributes, and anything in `OTEL_RESOURCE_ATTRIBUTES`. Names follow the OpenTelemetry semantic conventions; the server's own instruments are under `consent.*`.
 
-Metrics are made with the OpenTelemetry metrics API only. They are always collected and served as Prometheus text at `GET /metrics` on the admin listener, `--metrics-addr` (default `127.0.0.1:9090`), never on the API port, because labels name systems and reveal volumes. With an OTLP endpoint they are also pushed. Instruments, with their Prometheus names:
+Metrics are made with the OpenTelemetry metrics API only. They are always collected and served as Prometheus text at `GET /metrics` on the admin listener, `--metrics-addr` (default `127.0.0.1:8081`), never on the API port, because labels name systems and reveal volumes. With an OTLP endpoint they are also pushed. Instruments, with their Prometheus names:
 
 | Instrument | Prometheus name | Attributes |
 | --- | --- | --- |

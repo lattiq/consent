@@ -1,6 +1,6 @@
 // Offline demo: a static server for web/ plus a fake of the three endpoints the screens call, behind
 // the /proxy prefix a fiduciary's backend would expose. State lives in memory. Stdlib only.
-//   node web/demo/server.mjs        then open http://127.0.0.1:8787
+//   node web/demo/server.mjs        then open http://127.0.0.1:8082
 // This is a demo double of docs/design.md and api/openapi.yaml, not the real engine: it checks only what the screens exercise.
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
@@ -132,7 +132,7 @@ function renderNotice(lang) {
     contact_name: 'Data Protection Officer',
     contact_email: 'dpo@acme-lending.example',
     notice_version: NOTICE_VERSION,
-    withdraw_link: `http://127.0.0.1:8787${LINKS.withdraw}`,
+    withdraw_link: `http://127.0.0.1:8082${LINKS.withdraw}`,
     rights_link: LINKS.rights,
     board_link: LINKS.complain_to_board,
   };
@@ -464,7 +464,7 @@ export function createDemo() {
   };
 }
 
-export function start({ port = 8787, host = '127.0.0.1' } = {}) {
+export function start({ port = 8082, host = '127.0.0.1' } = {}) {
   const server = createServer(createDemo());
   return new Promise(ok => server.listen(port, host, () => ok(server)));
 }
@@ -473,7 +473,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const server = await start({ port: Number(process.env.PORT ?? 8787) });
+  const server = await start({ port: Number(process.env.PORT ?? 8082) });
   const { port } = server.address();
   console.log(
     `Consent demo on http://127.0.0.1:${port}/  (notice)\n  http://127.0.0.1:${port}/demo/banner.html  (cookie banner)\n  http://127.0.0.1:${port}/manage.html  (manage and withdraw)`

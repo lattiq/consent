@@ -34,14 +34,13 @@ services:
       postgres:
         condition: service_healthy
 
-  consent:
+  # Two instances on one database, to show leader election: the API on host ports 8080 and 8085.
+  consent: &server
     <<: *consent
-    command: ["serve", "--addr", ":8080", "--metrics-addr", ":9090", "--config", "/etc/consent/config.yaml"]
+    command: ["serve", "--addr", ":8080", "--metrics-addr", ":8081", "--config", "/etc/consent/config.yaml"]
     stop_grace_period: 30s # above --shutdown-timeout (25s), so Docker does not kill a draining instance
-    deploy:
-      replicas: 2
     ports:
-      - "8080-8081:8080"
+      - "8080:8080"
     secrets:
       - signing_key
     volumes:
@@ -56,6 +55,11 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  consent-2:
+    <<: *server
+    ports:
+      - "8085:8080"
 
 secrets:
   signing_key:

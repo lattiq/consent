@@ -31,7 +31,7 @@ describes what the code does today. Where a control has limits, the limits are s
 ## Trust boundaries
 
 1. Internet or intranet to the API listener. The server speaks plain HTTP; terminate TLS in front of it.
-2. API listener to the admin listener. `/metrics` is on a second address, `127.0.0.1:9090` by default.
+2. API listener to the admin listener. `/metrics` is on a second address, `127.0.0.1:8081` by default.
 3. Application to Postgres. The app role can insert and select events, not update or delete them.
 4. Application to the identity provider. Token verification fetches its keys; if it is down the answer is 503, not 401 and not allow.
 5. Operator machine to the API. The CLI sends a rendered bundle; the server never reads a path from a request.

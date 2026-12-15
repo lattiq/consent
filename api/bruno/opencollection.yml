@@ -65,7 +65,7 @@ docs:
     - Copy `.env.example` to `.env` in this folder and fill in the two API keys and the staff
       token. `.env` is git-ignored. Variables exported in the shell with the same names also work.
     - Select the `local` environment. It points `base_url` at `http://localhost:8080` and
-      `metrics_url` at the admin listener on `http://127.0.0.1:9090`, and reads the secrets from
+      `metrics_url` at the admin listener on `http://127.0.0.1:8081`, and reads the secrets from
       `.env` with `{{process.env.NAME}}`.
     - From the command line: `make api-test`, or `cd api/bruno && bru run --env local`. Override
       a value for one run with `--env-var base_url=http://localhost:18080`.

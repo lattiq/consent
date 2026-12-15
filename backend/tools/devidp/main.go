@@ -44,7 +44,7 @@ Start the server with:  --oidc-issuer http://127.0.0.1:<port> --oidc-audience <a
 `)
 		flag.PrintDefaults()
 	}
-	port := flag.Int("port", 9099, "port to listen on, on 127.0.0.1 only")
+	port := flag.Int("port", 8084, "port to listen on, on 127.0.0.1 only")
 	audience := flag.String("audience", "consent-dev", "audience the token is issued for; give the server the same --oidc-audience")
 	role := flag.String("role", "compliance_owner", "staff role in the token: administrator, compliance_owner, operator or auditor")
 	subject := flag.String("subject", "dev-staff", "subject (staff identity) in the token")

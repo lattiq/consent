@@ -13,10 +13,23 @@ Concrete steps for Docker Compose and Helm are in [deploy/README.md](../../deplo
 2. Give `consent_app` a login and a strong password. Run `consent serve` as that role, so a bug in the server cannot rewrite evidence.
 3. Create the signing key once, with `consent keys create signing`. Put the private key in a secret store and hand it to the process as a file (`--signing-key-uri file://<path>`, or `--signing-key-file`) or in an environment variable (`--signing-key-uri env://<NAME>`, or `CONSENT_SIGNING_KEY`). The server refuses to start without a signing key that is registered in the database.
 4. Start two or more instances behind a load balancer. Leader election uses Postgres advisory locks, which are tied to a session: connect directly or through a pooler in session mode, never PgBouncer in transaction mode.
-5. Route the API listener (`--addr`, `:8080`) to your systems and to staff. Keep the admin listener (`--metrics-addr`, `127.0.0.1:9090`) private: it serves `/metrics`, and the labels name your systems and show volumes.
+5. Route the API listener (`--addr`, `:8080`) to your systems and to staff. Keep the admin listener (`--metrics-addr`, `127.0.0.1:8081`) private: it serves `/metrics`, and the labels name your systems and show volumes.
 6. Set `--oidc-issuer` and `--oidc-audience` to enable staff tokens. Without them only API keys work.
 
 Every flag has an environment variable of the form `CONSENT_<FLAG>`: `--db-url` is `CONSENT_DB_URL`. A flag on the command line wins. `consent healthcheck` probes `/healthz` on the local listener for container health checks.
+
+## Ports
+
+A deployment uses two ports. Everything from 8082 up is for demos and local development, and never ships.
+
+| Port | What listens | Deployed |
+| --- | --- | --- |
+| 8080 | API listener (`--addr`). | yes |
+| 8081 | Admin listener with `/metrics` (`--metrics-addr`), on 127.0.0.1 by default | yes |
+| 8082 | Web components demo (`frontend/web/demo`) | no |
+| 8083 | Staff console demo (`frontend/console/demo`) | no |
+| 8084 | Development identity provider (`backend/tools/devidp`) | no |
+| 8085 | Second replica in the evaluation Compose file (`deploy/compose/docker-compose.yml`) | no |
 
 ## Server settings
 
@@ -31,7 +44,7 @@ Every flag has an environment variable of the form `CONSENT_<FLAG>`: `--db-url` 
 | `--config` | none | Fiduciary config file, published on start only if no version exists |
 | `--content-dir` | built in | Shipped notice and message content |
 | `--addr` | `:8080` | API listen address |
-| `--metrics-addr` | `127.0.0.1:9090` | Admin listener for `/metrics`. Keep it private |
+| `--metrics-addr` | `127.0.0.1:8081` | Admin listener for `/metrics`. Keep it private |
 | `--oidc-issuer`, `--oidc-audience`, `--roles-claim` | none, none, `roles` | Staff tokens. The issuer needs the audience |
 | `--shutdown-timeout` | `25s` | Whole budget of a graceful shutdown after SIGTERM or SIGINT. Draining gets four fifths; closing the database and flushing telemetry get the last fifth. See [Shutdown](#shutdown) |
 | `--shutdown-delay` | `0s` | After SIGTERM, keep serving this long with `/readyz` answering 503, so the load balancer stops routing here before the listener closes. Must be below four fifths of `--shutdown-timeout`. Set it above your readiness probe period (the chart uses `5s`) |

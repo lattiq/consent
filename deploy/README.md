@@ -10,7 +10,7 @@ The server is one static binary and a Postgres 16 database. Schema migrations ar
 | `CONSENT_SIGNING_KEY_FILE` | path to the Ed25519 private key; the process refuses to start without it |
 | `--config` | the fiduciary config file; notice files are read relative to it |
 | `--addr` | API listener, `:8080` in the image |
-| `--metrics-addr` | admin listener serving `/metrics`, `:9090` in the image; never route it outside the cluster |
+| `--metrics-addr` | admin listener serving `/metrics`, `:8081` in the image; never route it outside the cluster |
 | `--oidc-issuer`, `--oidc-audience` | enable staff tokens; the server refuses to start with an issuer and no audience |
 | `--shutdown-timeout` | whole budget of a graceful shutdown after SIGTERM, 25 s by default; keep it below the pod termination grace period (30 s, set in the chart) and the Compose `stop_grace_period` (30 s) |
 | `--shutdown-delay` | after SIGTERM, keep serving with `/readyz` at 503 for this long so the load balancer stops routing; the chart sets 5 s |
@@ -32,7 +32,7 @@ The image is distroless, runs as uid 65532 and has no shell or curl; `consent he
 
 For local use and evaluation. It uses `sslmode=disable` and a default database password. For production read the checklist in [operate.md](../docs/guides/operate.md#production-checklist) first.
 
-Postgres, a one-shot `migrate`, and two `consent` replicas on host ports 8080 and 8081.
+Postgres, a one-shot `migrate`, and two server instances, `consent` and `consent-2`, on host ports 8080 and 8085. The admin listener is not published.
 
 ```
 cd deploy/compose

@@ -3,7 +3,7 @@ variables:
   - name: base_url
     value: http://localhost:8080
   - name: metrics_url
-    value: http://127.0.0.1:9090
+    value: http://127.0.0.1:8081
   - name: app_key
     value: "{{process.env.CONSENT_APP_KEY}}"
   - name: sms_key

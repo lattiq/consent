@@ -11,6 +11,6 @@ docs:
     Liveness, readiness, the public signing keys and Prometheus metrics. None of these take a
     credential, so every request here has no auth.
 
-    `/metrics` is served only on the admin listener (`--metrics-addr`, default `127.0.0.1:9090`),
+    `/metrics` is served only on the admin listener (`--metrics-addr`, default `127.0.0.1:8081`),
     never on the API port. The request uses `metrics_url` for that reason.
   type: text/markdown
