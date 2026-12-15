@@ -26,10 +26,10 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-verify = ["cryptography>=42,<47"]
+verify = ["cryptography>=42,<52"]
 dev = [
     "build>=1.2",
-    "cryptography>=42,<47",
+    "cryptography>=42,<52",
     "mypy>=1.8",
     "pytest>=7.0",
     "ruff>=0.4.0",
