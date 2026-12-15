@@ -1,0 +1,1617 @@
+openapi: 3.1.0
+info:
+  title: Consent Lifecycle Manager
+  version: "0.1.0"
+  description: |
+    Headless consent system for data fiduciaries under the DPDP Act, 2023.
+    One install serves one fiduciary. Principals are opaque strings the fiduciary assigns; the system holds
+    no names, contact details or document numbers. The identifiers and references it does hold are personal
+    data to the extent the fiduciary can link them to a person.
+
+    Conventions
+    - Errors are RFC 9457 `application/problem+json`. `type` is `urn:lattiq:consent:problem:<slug>`.
+    - Every POST that writes accepts `Idempotency-Key`; a replay with the same key and body returns the first response,
+      a replay with a different body returns 422 `idempotency_mismatch`, and a replay while the first request is still
+      in flight returns 409 `in_progress` (retry after the first completes). The stored response commits with the events
+      it describes, so a replay never sees a half-done write. A request that died before commit leaves its key in
+      flight for 60 s, after which a retry takes it over. Keys are kept for 24 hours.
+    - Lists return `items` and `next_cursor` (null at the end). Cursors are opaque except on the feed, where the cursor is
+      a `seq` and `next_cursor` is never null.
+    - Times are RFC 3339 with offset. Durations are ISO 8601.
+    - Auth: `Authorization: Bearer ck_<id>_<secret>` (system key, scoped) or an OIDC bearer JWT (staff, role-based).
+    - Every response carries `X-Request-Id`. A request may send its own, 1 to 64 characters from `[A-Za-z0-9._-]`; the
+      server echoes it and puts it on its log lines. Any other value is replaced. Responses are `Cache-Control: no-store`.
+    - When the operator turns on rate limiting, a client over the limit gets 429 `rate_limited` with `Retry-After`
+      in seconds. Wait that long, then retry.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: LattIQ
+    url: https://github.com/lattiq/consent
+servers:
+  - url: /v1
+
+tags:
+  - name: capture
+    x-displayName: Capture
+    description: Record choices (give, change, renew, withdraw, import).
+  - name: principals
+    x-displayName: Principals
+    description: One person's artefact, history, checks and notices.
+  - name: check
+    x-displayName: Checks
+    description: Validity checks by downstream systems.
+  - name: feed
+    x-displayName: Change feed
+    description: Change feed and acknowledgements.
+  - name: config
+    x-displayName: Configuration
+    description: Published config versions and notice texts.
+  - name: evidence
+    x-displayName: Evidence
+    description: Signed exports, verification and signing keys.
+  - name: compliance
+    x-displayName: Compliance
+    description: Listings, stats and system status for the compliance owner.
+  - name: ops
+    x-displayName: Operations
+    description: Health and metrics.
+
+security:
+  - systemKey: []
+  - staff: []
+
+paths:
+  /captures:
+    post:
+      tags: [capture]
+      operationId: capture
+      summary: Record a principal's choices for one or more purposes
+      description: |
+        One endpoint for give, change, renew, withdraw and import (CAP-1 to CAP-7, MAN-2, MAN-6, WDR-1, WDR-4, WDR-5).
+        The event type per purpose is derived from the prior state and the choice. The request is atomic.
+        Required scope `capture`, or staff role `operator` or `administrator`. With a staff token `recorded_by.subject` is the token subject
+        (a supplied value must match) and an `operator` actor's `id` must equal it. With a system key the branch app
+        supplies `recorded_by` for staff-assisted captures; an `operator` actor without it defaults `recorded_by` to the actor id.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureRequest"
+            examples:
+              branch:
+                summary: Operator reads the notice aloud at a branch
+                value:
+                  principal: CUST-0042871
+                  child_or_ward: false
+                  actor: { type: operator, id: OP-117 }
+                  channel: branch
+                  method: read_aloud
+                  notice: { id: onboarding, version: 5, language: hi, hash: "sha256:9f2c4a1b0e7d6c5b4a3928170f6e5d4c3b2a19087f6e5d4c3b2a19087f6e41a0" }
+                  choices:
+                    - { purpose: loan-offers-sms, choice: accept, preselected: false }
+                    - { purpose: partner-cross-sell, choice: decline, preselected: false }
+                  custom: { branch_code: PUN-04 }
+              withdraw:
+                summary: Person withdraws one purpose in the app
+                value:
+                  principal: CUST-0042871
+                  actor: { type: principal }
+                  channel: app
+                  method: screen
+                  choices:
+                    - { purpose: loan-offers-sms, choice: decline }
+              guardian:
+                summary: Guardian consents for a ward, assisted by branch staff
+                value:
+                  principal: CUST-0077001
+                  child_or_ward: true
+                  actor:
+                    type: guardian
+                    id: CUST-0077000
+                    verification: { method: digilocker, place: PUN-04, reference: DL-7F3A9 }
+                  recorded_by: { subject: OP-117 }
+                  channel: branch
+                  method: screen
+                  notice: { id: onboarding, version: 5, language: mr, hash: "sha256:1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d" }
+                  choices:
+                    - { purpose: account-servicing, choice: accept, preselected: false }
+              import:
+                summary: Import a consent collected before adoption
+                value:
+                  principal: CUST-0001234
+                  actor: { type: principal }
+                  channel: web
+                  method: import
+                  import: { source: legacy-crm, original_at: "2024-03-01T10:00:00+05:30" }
+                  choices:
+                    - { purpose: loan-offers-sms, choice: accept }
+      responses:
+        "201":
+          description: Choices recorded. Returns the events written and the resulting artefact.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, artefact]
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+                  artefact: { $ref: "#/components/schemas/Artefact" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: |
+            Either `capture_refused`: a choice conflicts with policy or state, and `errors[]` lists each refusal with a `code`
+            and, for per-purpose refusals, the `purpose`. Codes: `guardian_required` (request-level: a principal actor on a
+            child or ward, or a guardian actor without `child_or_ward: true`), `preselection_not_allowed`, `purpose_retired`,
+            `child_barred`, `reask_too_soon`, `notice_not_current`.
+            Or `in_progress`: the same `Idempotency-Key` is still being processed.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: urn:lattiq:consent:problem:capture_refused
+                title: Capture refused
+                status: 409
+                errors:
+                  - { purpose: partner-cross-sell, code: reask_too_soon, reask_after: "2026-12-01T00:00:00+05:30" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: |
+            Shape or reference error: `principal_invalid`, `actor_invalid`, `method_invalid`, `choice_invalid`,
+            `notice_required`, `notice_unknown`, `notice_hash_mismatch`, `notice_purpose_mismatch`, `purpose_unknown`,
+            `purpose_not_consent`, `channel_unknown`, `language_invalid`, `custom_value_type`, `recorded_by_mismatch`,
+            `idempotency_mismatch`. Every independent problem in the request is listed in `errors[]`, each with the JSON
+            pointer `field` of the offending member. The problem `type` is that of the first.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/FieldProblem" }
+              example:
+                type: urn:lattiq:consent:problem:principal_invalid
+                title: Unprocessable
+                status: 422
+                errors:
+                  - { field: /principal, code: principal_invalid, message: 'principal "bad id"' }
+                  - { field: /choices/1/purpose, code: purpose_unknown, message: 'purpose "ghost" is not defined' }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /checks:
+    post:
+      tags: [check]
+      operationId: check
+      summary: Check validity for principals x purposes
+      description: |
+        USE-1 to USE-4. Up to 1000 principals and 50 purposes per request. The caller is the system on the key;
+        the body carries no system id. Every result is logged before the response is sent (STO-5).
+        A purpose the current config does not define is a caller bug: 400 with `purpose_unknown`, nothing is logged.
+        Requires scope `check`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [principals, purposes]
+              properties:
+                principals:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { $ref: "#/components/schemas/PrincipalID" }
+                purposes:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: "#/components/schemas/ID" }
+            example:
+              principals: [CUST-0042871, CUST-0099120]
+              purposes: [loan-offers-sms]
+      responses:
+        "200":
+          description: One result per principal per purpose, in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/CheckResult" }
+              example:
+                results:
+                  - { principal: CUST-0042871, purpose: loan-offers-sms, valid: true, basis: consent, until: "2027-09-01T09:00:00+05:30" }
+                  - { principal: CUST-0099120, purpose: loan-offers-sms, valid: false, reason: withdrawn }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: |
+            `principal_invalid` for each principal that is malformed or outside `policy.principal_id_pattern`. Every bad
+            principal is listed in `errors[]` with its `field`, such as `/principals/2`. Nothing is logged.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/FieldProblem" }
+              example:
+                type: urn:lattiq:consent:problem:principal_invalid
+                title: Unprocessable
+                status: 422
+                errors:
+                  - { field: /principals/1, code: principal_invalid, message: 'principal "bad id"' }
+                  - { field: /principals/2, code: principal_invalid, message: 'principal "also bad!"' }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /principals:
+    get:
+      tags: [principals, compliance]
+      operationId: listPrincipals
+      summary: List principals by purpose and state
+      description: |
+        MAN-5 (who still needs re-consent), CAP-7 (imported consents awaiting the s.5(2) notice).
+        Staff roles `compliance_owner`, `auditor`, `administrator`. May be served from a replica; `as_of` says when.
+        The listing covers principals with a consent row for the purpose; `never_asked` is not listable.
+      parameters:
+        - name: purpose
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/ID" }
+        - name: state
+          in: query
+          description: |
+            Visible state as of `as_of` (design.md section 6, state to predicate table): `active`, `superseded`, `expired`,
+            `declined` or `withdrawn`. `never_asked` returns 400: principals without a row are not listed. Omitted lists every state.
+          schema: { $ref: "#/components/schemas/State" }
+        - name: notice_pending
+          in: query
+          schema: { type: boolean }
+        - name: stale_notice
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Principal ids matching the filter.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, items, next_cursor]
+                properties:
+                  as_of: { type: string, format: date-time }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [principal, state, purpose_version]
+                      properties:
+                        principal: { $ref: "#/components/schemas/PrincipalID" }
+                        state: { $ref: "#/components/schemas/State" }
+                        purpose_version: { type: integer }
+                        grace_ends: { type: string, format: date-time }
+                        expires: { type: string, format: date-time }
+                  next_cursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /principals/{principal}:
+    get:
+      tags: [principals]
+      operationId: getArtefact
+      summary: Signed consent artefact
+      description: Full current state across purposes, derived at request time (MAN-1, CAP-5). Scope `read` or any staff role.
+      parameters:
+        - $ref: "#/components/parameters/Principal"
+      responses:
+        "200":
+          description: The artefact. For a principal with no events, `purposes` holds only legitimate-use purposes and `chain.n` is 0.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Artefact" }
+              example:
+                schema: consent-artefact/1
+                fiduciary: { id: acme-lending, name: Acme Lending Pvt Ltd }
+                principal: CUST-0042871
+                child_or_ward: false
+                as_of: "2026-10-08T10:15:00+05:30"
+                chain: { n: 4, head: "sha256:3d1e9b7c5a2f8e6d4c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d" }
+                config_version: 7
+                purposes:
+                  loan-offers-sms:
+                    label: "SMS पर ऋण ऑफ़र"
+                    state: active
+                    valid: true
+                    basis: consent
+                    until: "2027-09-01T09:00:00+05:30"
+                    legal_basis: consent
+                    purpose_version: 3
+                    notice: { id: onboarding, version: 5, language: hi, hash: "sha256:9f2c4a1b0e7d6c5b4a3928170f6e5d4c3b2a19087f6e5d4c3b2a19087f6e41a0" }
+                    since: "2026-09-01T09:00:00+05:30"
+                    expires: "2027-09-01T09:00:00+05:30"
+                    channel: app
+                    stale_notice: false
+                    notice_pending: false
+                  account-servicing:
+                    label: "खाता सेवा"
+                    state: active
+                    valid: true
+                    basis: legitimate_use
+                    legal_basis: legitimate_use
+                    clause: 7(a)
+                  partner-cross-sell:
+                    label: "पार्टनर ऑफ़र"
+                    state: superseded
+                    valid: true
+                    basis: consent
+                    until: "2026-11-01T00:00:00+05:30"
+                    legal_basis: consent
+                    purpose_version: 1
+                    grace_ends: "2026-11-01T00:00:00+05:30"
+                    since: "2026-03-10T12:00:00+05:30"
+                    channel: web
+                    stale_notice: false
+                    notice_pending: false
+                signature: "eyJhbGciOiJFZERTQSIsImtpZCI6ImsxIiwiYjY0IjpmYWxzZSwiY3JpdCI6WyJiNjQiXX0..c2lnbmF0dXJl"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /principals/{principal}/events:
+    get:
+      tags: [principals]
+      operationId: listEvents
+      summary: Event history in chain order
+      description: What the person saw, chose and when, on every channel (Prove, MAN-1). Scope `read`, or staff roles `compliance_owner`, `auditor`, `administrator`.
+      parameters:
+        - $ref: "#/components/parameters/Principal"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Events ordered by `n` ascending.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+                  next_cursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /principals/{principal}/checks:
+    get:
+      tags: [principals, compliance]
+      operationId: listChecks
+      summary: Every check made against this principal
+      description: STO-5 and "show every time a system checked a person's consent". Staff roles `compliance_owner`, `auditor`, `administrator`.
+      parameters:
+        - $ref: "#/components/parameters/Principal"
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Checks ordered by time descending.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CheckRecord" }
+                  next_cursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /principals/{principal}/notice-sent:
+    post:
+      tags: [principals]
+      operationId: markNoticeSent
+      summary: Record that the s.5(2) notice was sent
+      description: |
+        CAP-7. Appends a `notice_sent` event and clears `notice_pending` on every imported consent whose purpose the notice covers.
+        Scope `capture` or staff role `operator`, `compliance_owner`, `administrator`. `recorded_by` follows the capture rules
+        (STO-6): with a staff token it is the token subject (a supplied value must match, else 422 `recorded_by_mismatch`);
+        with a system key the branch app may supply it; an `operator` actor without it defaults `recorded_by` to the actor id.
+      parameters:
+        - $ref: "#/components/parameters/Principal"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notice, channel, actor]
+              properties:
+                notice: { $ref: "#/components/schemas/NoticeRef" }
+                channel: { type: string }
+                actor: { $ref: "#/components/schemas/Actor" }
+                recorded_by: { $ref: "#/components/schemas/RecordedBy" }
+            example:
+              notice: { id: onboarding, version: 5, language: en, hash: "sha256:5b7e2a9c1d3f4e6a8b0c2d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2f4a" }
+              channel: sms
+              actor: { type: operator, id: OP-117 }
+              recorded_by: { subject: OP-117 }
+      responses:
+        "201":
+          description: Event appended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, cleared]
+                properties:
+                  event: { $ref: "#/components/schemas/Event" }
+                  cleared:
+                    type: array
+                    description: Purposes whose `notice_pending` was cleared.
+                    items: { $ref: "#/components/schemas/ID" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/InProgress" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: |
+            `principal_invalid` (malformed, or outside `policy.principal_id_pattern`), `channel_unknown`, `actor_invalid`,
+            `notice_unknown`, `notice_hash_mismatch`, `recorded_by_mismatch` or `idempotency_mismatch`. `errors[]` lists
+            each problem with its `field`.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/FieldProblem" }
+              example:
+                type: urn:lattiq:consent:problem:principal_invalid
+                title: Unprocessable
+                status: 422
+                errors:
+                  - { field: /principal, code: principal_invalid, message: 'principal "bad id"' }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /principals/{principal}/evidence:
+    get:
+      tags: [evidence]
+      operationId: exportEvidence
+      summary: Signed evidence export for a dispute
+      description: |
+        STO-8. Self-contained: every event, every referenced notice text, every referenced config version with its policy and
+        purposes, the artefact as of export, and a detached JWS over the whole document. Verifiable offline with `consent evidence verify`.
+        Staff roles `compliance_owner`, `auditor`, `administrator`.
+      parameters:
+        - $ref: "#/components/parameters/Principal"
+        - name: checks
+          in: query
+          description: Include the check log.
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The evidence document.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Evidence" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /evidence/verify:
+    post:
+      tags: [evidence]
+      operationId: verifyEvidence
+      summary: Verify an evidence document
+      description: |
+        Signature (including that `exported_at` lies within the signing key's validity), every event hash, chain links and head,
+        notice hashes, and that the artefact matches the events. Staff roles `compliance_owner`, `auditor`, `administrator`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Evidence" }
+      responses:
+        "200":
+          description: Verification result. `ok` is false if any check fails; `failures` names each.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, checks, failures]
+                properties:
+                  ok: { type: boolean }
+                  checks:
+                    type: array
+                    items: { type: string, enum: [signature, event_hashes, chain_links, chain_head, artefact_signature, notice_hashes, artefact_derivation] }
+                  failures:
+                    type: array
+                    items:
+                      type: object
+                      required: [check, message]
+                      properties:
+                        check: { type: string }
+                        message: { type: string }
+                        event_id: { type: string }
+              example:
+                ok: true
+                checks: [signature, event_hashes, chain_links, chain_head, artefact_signature, notice_hashes, artefact_derivation]
+                failures: []
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /feed:
+    get:
+      tags: [feed]
+      operationId: readFeed
+      summary: Change feed for the calling system
+      description: |
+        Downstream: Sync; WDR-6. Returns events with `seq` in `(cursor, cursor + 100000]`, filtered to the purposes the calling
+        system is mapped to, plus `config_published` events, plus `message` events addressed to the system. Each read covers at
+        most 100,000 sequence numbers; `next_cursor` is the `seq` of the last item when the page is full, otherwise
+        `min(head, cursor + 100000)`, so a reader whose purposes are quiet still advances. Store `next_cursor` durably and
+        pass it as `cursor` on the next call. Requires scope `feed`.
+      parameters:
+        - name: cursor
+          in: query
+          description: Last `seq` seen (the previous `next_cursor`). Omit or `0` to start from the beginning.
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Feed entries in `seq` order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, head]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/FeedEntry" }
+                  next_cursor:
+                    type: integer
+                    format: int64
+                    description: "Cursor for the next call. Never null: `seq` of the last item on a full page, else `min(head, cursor + 100000)`."
+                  head:
+                    type: integer
+                    format: int64
+                    description: Highest `seq` assigned so far.
+              example:
+                items:
+                  - seq: 90412
+                    ack_required: true
+                    event:
+                      id: 019254f0-1a2b-7c3d-8e4f-0a1b2c3d4e5f
+                      type: withdrawn
+                      at: "2026-10-08T10:15:00+05:30"
+                      principal: CUST-0099120
+                      n: 3
+                      prev: "sha256:0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a3f4e5d6c7b8a9f0e1d"
+                      config_version: 7
+                      system: mobile-app
+                      purpose: loan-offers-sms
+                      purpose_version: 3
+                      choice: decline
+                      channel: app
+                      method: screen
+                      actor: { type: principal }
+                      child_or_ward: false
+                      preselected: false
+                      stale_notice: false
+                next_cursor: 90412
+                head: 90412
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /feed/acks:
+    post:
+      tags: [feed]
+      operationId: acknowledge
+      summary: Acknowledge that processing stopped
+      description: |
+        WDR-6. One ack per (system, event). Idempotent: an id already acknowledged counts as acknowledged.
+        Ids that are not pending stop events for this system are returned in `rejected`. Requires scope `feed`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { type: string, format: uuid }
+            example:
+              events: [019254f0-1a2b-7c3d-8e4f-0a1b2c3d4e5f]
+      responses:
+        "200":
+          description: Acknowledged. `rejected` lists ids that were neither pending nor already acknowledged for this system.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acknowledged, rejected]
+                properties:
+                  acknowledged: { type: integer }
+                  rejected:
+                    type: array
+                    items: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/InProgress" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /config/versions:
+    get:
+      tags: [config]
+      operationId: listConfigVersions
+      summary: All published versions
+      description: DEF-7, Change. Who published what, when. Staff roles `compliance_owner`, `auditor`, `administrator`.
+      responses:
+        "200":
+          description: Version summaries, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [version, hash, published_at, published_by]
+                      properties:
+                        version: { type: integer }
+                        hash: { $ref: "#/components/schemas/Hash" }
+                        published_at: { type: string, format: date-time }
+                        published_by: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [config]
+      operationId: publishConfig
+      summary: Publish a new immutable config version
+      description: |
+        DEF-7, DEF-8, STO-5. The body is the bundle built by `consent config publish`: the config plus every rendered notice and message
+        text with hashes. The server re-validates, assigns `previous_version + 1`, appends `config_published`, and notifies instances.
+        Staff roles `compliance_owner`, `administrator`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previous_version, config, notices, messages]
+              properties:
+                previous_version:
+                  type: integer
+                  description: Version the author built against. 0 for the first publish.
+                config:
+                  description: Validates against backend/schema/config.schema.json.
+                  type: object
+                notices:
+                  $ref: "#/components/schemas/RenderedNotices"
+                messages:
+                  $ref: "#/components/schemas/RenderedMessages"
+      responses:
+        "200":
+          description: The bundle hashes to the version in force, so nothing was published. The body is that version. A retry of a publish that already succeeded gets this response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigVersion" }
+        "201":
+          description: Published.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigVersion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`previous_version` is not the current version."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: Validation failed. `errors[]` carries `path` and `message` per finding.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: urn:lattiq:consent:problem:config_invalid
+                title: Config invalid
+                status: 422
+                errors:
+                  - { path: /purposes/0/version, message: "data_items changed since version 6; version must increase and needs_reconsent must be true" }
+                  - { path: /notices/0/text/hi, message: "R.3(b)(i): data item 'Credit bureau score' label not found in rendered text" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /config/versions/{version}:
+    get:
+      tags: [config]
+      operationId: getConfigVersion
+      summary: One published version, or the current one
+      description: The bundle for a version number, or for `current`, the version in force. Scope `read`, or staff roles `compliance_owner`, `auditor`, `administrator`.
+      parameters:
+        - name: version
+          in: path
+          required: true
+          description: A version number, or `current`.
+          schema:
+            oneOf:
+              - { type: integer, minimum: 1 }
+              - { type: string, const: current }
+      responses:
+        "200":
+          description: The bundle.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigVersion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /notices/{notice}:
+    get:
+      tags: [config, capture]
+      operationId: renderNotice
+      summary: Notice text and hash for a language
+      description: |
+        CAP-1, STO-7. Returns exactly the text published for the notice version and language, with the hash a capture must submit.
+        Defaults to the current version. Scope `read` or `capture`, or any staff role.
+      parameters:
+        - name: notice
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ID" }
+        - name: lang
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Language" }
+        - name: version
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Rendered notice.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, version, language, languages, hash, text, display_placeholders, purposes, links, policy, current]
+                properties:
+                  id: { $ref: "#/components/schemas/ID" }
+                  version: { type: integer }
+                  language: { $ref: "#/components/schemas/Language" }
+                  languages:
+                    type: array
+                    description: Every language this notice version is published in, so a screen can offer a switcher without guessing.
+                    items: { $ref: "#/components/schemas/Language" }
+                  hash: { $ref: "#/components/schemas/Hash" }
+                  privacy_policy_hash: { $ref: "#/components/schemas/Hash" }
+                  text:
+                    type: string
+                    description: "Markdown source, normalised as hashed. Display-time placeholders are left verbatim."
+                  display_placeholders:
+                    type: array
+                    description: "Placeholders the screen fills before showing the text: `child_name`, `original_consent_date`. The hash covers the text with them unfilled."
+                    items: { type: string, enum: [child_name, original_consent_date] }
+                  purposes:
+                    type: array
+                    description: Purposes this notice covers, with the version pinned by this notice version.
+                    items:
+                      type: object
+                      required: [id, version, mandatory, legal_basis, label, description, data_items]
+                      properties:
+                        id: { $ref: "#/components/schemas/ID" }
+                        version: { type: integer }
+                        mandatory: { type: boolean }
+                        legal_basis:
+                          type: string
+                          enum: [consent, legitimate_use]
+                          description: A screen collects a choice only for `consent` purposes.
+                        label: { type: string }
+                        description: { type: string }
+                        data_items: { type: array, items: { type: string } }
+                  links: { $ref: "#/components/schemas/NoticeLinks" }
+                  policy:
+                    type: object
+                    description: The policy in force now that changes what a screen may show.
+                    required: [preselect_optional, explicit_accept_mandatory]
+                    properties:
+                      preselect_optional: { type: boolean, description: "When false, a screen pre-selects nothing; a `preselected: true` choice is refused." }
+                      explicit_accept_mandatory: { type: boolean, description: "When true, a mandatory purpose is never pre-selected." }
+                  current:
+                    type: boolean
+                    description: Whether this is the current version.
+              example:
+                id: onboarding
+                version: 5
+                language: hi
+                languages: [en, hi, mr]
+                hash: "sha256:9f2c4a1b0e7d6c5b4a3928170f6e5d4c3b2a19087f6e5d4c3b2a19087f6e41a0"
+                text: "# Acme Lending Pvt Ltd आपके व्यक्तिगत डेटा का उपयोग कैसे करता है\n\n...\n"
+                display_placeholders: []
+                purposes:
+                  - { id: loan-offers-sms, version: 3, mandatory: false, legal_basis: consent, label: "SMS पर ऋण ऑफ़र", description: "...", data_items: ["मोबाइल नंबर", "क्रेडिट ब्यूरो स्कोर"] }
+                links: { withdraw: "https://acme.example/consent", rights: "https://acme.example/privacy/rights", complain_to_board: "https://dpb.gov.in/complaint" }
+                policy: { preselect_optional: false, explicit_accept_mandatory: true }
+                current: true
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /stats:
+    get:
+      tags: [compliance]
+      operationId: getStats
+      summary: Consent counts for the compliance owner
+      description: Monitor, MAN-5. Hourly snapshot; `as_of` says when. Staff roles `compliance_owner`, `auditor`, `administrator`.
+      responses:
+        "200":
+          description: Latest snapshot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+              example:
+                as_of: "2026-10-08T10:00:00+05:30"
+                config_version: 7
+                purposes:
+                  loan-offers-sms:
+                    by_state: { active: 812340, declined: 120011, withdrawn: 9120, expired: 3100, superseded: 42000 }
+                    stale_notice: 1200
+                    notice_pending: 0
+                    expiring_within_reminder: 6400
+                    needs_reconsent: 42000
+                channels_30d:
+                  app: { given: 51000, declined: 8000, withdrawn: 900 }
+                  branch: { given: 12000, declined: 300, withdrawn: 20 }
+                unacknowledged:
+                  sms-campaigns: 3
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /systems:
+    get:
+      tags: [compliance]
+      operationId: listSystems
+      summary: Feed lag and unacknowledged stops per system
+      description: WDR-6. Counts come from the pending-acks table, not from a scan of events. Staff roles `compliance_owner`, `auditor`, `administrator`.
+      parameters:
+        - name: overdue
+          in: query
+          description: Age after which an unacknowledged stop counts as overdue.
+          schema: { type: string, default: PT1H }
+      responses:
+        "200":
+          description: One row per configured system.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [head, items]
+                properties:
+                  head:
+                    type: integer
+                    format: int64
+                    description: Highest `seq` assigned.
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [system, purposes, cursor, lag, unacknowledged]
+                      properties:
+                        system: { $ref: "#/components/schemas/ID" }
+                        purposes: { type: array, items: { $ref: "#/components/schemas/ID" } }
+                        cursor:
+                          type: [integer, "null"]
+                          format: int64
+                          description: Last `next_cursor` served; null if never read.
+                        last_read_at: { type: [string, "null"], format: date-time }
+                        lag:
+                          type: integer
+                          format: int64
+                          description: "`head` minus `cursor`; `head` if never read."
+                        unacknowledged:
+                          type: object
+                          required: [total, overdue, oldest_at]
+                          properties:
+                            total: { type: integer }
+                            overdue: { type: integer }
+                            oldest_at: { type: [string, "null"], format: date-time }
+              example:
+                head: 90412
+                items:
+                  - system: sms-campaigns
+                    purposes: [loan-offers-sms]
+                    cursor: 90380
+                    last_read_at: "2026-10-08T10:14:30+05:30"
+                    lag: 32
+                    unacknowledged: { total: 3, overdue: 1, oldest_at: "2026-10-08T08:02:11+05:30" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /jwks:
+    get:
+      tags: [evidence, ops]
+      operationId: getJWKS
+      summary: Public signing keys
+      description: |
+        RFC 7517 key set; `kid` matches the JWS header on artefacts and exports. Retired keys stay listed with `retired_at`;
+        a verifier accepts a document only if its `as_of` or `exported_at` lies in `[created_at, retired_at)`. No auth.
+      security: []
+      responses:
+        "200":
+          description: Key set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      required: [kty, crv, kid, x, alg, use, created_at]
+                      properties:
+                        kty: { type: string, const: OKP }
+                        crv: { type: string, const: Ed25519 }
+                        kid: { type: string }
+                        x: { type: string, description: base64url public key }
+                        alg: { type: string, const: EdDSA }
+                        use: { type: string, const: sig }
+                        created_at: { type: string, format: date-time }
+                        retired_at: { type: string, format: date-time, description: Absent while the key is active. }
+        default: { $ref: "#/components/responses/Error" }
+
+  /healthz:
+    servers: [{ url: / }]
+    get:
+      tags: [ops]
+      operationId: health
+      summary: Process is up
+      description: Liveness. Always `ok` while the process runs; carries no data and needs no auth.
+      security: []
+      responses:
+        "200": { description: OK, content: { text/plain: { schema: { type: string, const: ok } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /readyz:
+    servers: [{ url: / }]
+    get:
+      tags: [ops]
+      operationId: ready
+      summary: Database reachable, config loaded, signing key loaded
+      description: Readiness. 503 with a one-line reason until every dependency is in place; carries no data and needs no auth.
+      security: []
+      responses:
+        "200": { description: Ready, content: { text/plain: { schema: { type: string, const: ok } } } }
+        "503": { description: Not ready, content: { text/plain: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /openapi.yaml:
+    servers: [{ url: / }]
+    get:
+      tags: [ops]
+      operationId: getOpenAPI
+      summary: This document
+      description: |
+        The OpenAPI document of the running version, for code generators and API clients. Public, like `/v1/jwks`.
+        A server started with `--docs` also serves an interactive reference of it at `/docs`.
+      security: []
+      responses:
+        "200": { description: The document, content: { application/yaml: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /metrics:
+    servers:
+      - url: http://127.0.0.1:8081
+        description: The admin listener (`--metrics-addr`). Metrics are never served on the API listener.
+    get:
+      tags: [ops]
+      operationId: metrics
+      summary: Prometheus metrics
+      description: Prometheus text exposition (design section 18). Served only on the admin listener, so no auth; the operator keeps that port private.
+      security: []
+      responses:
+        "200": { description: Metrics, content: { text/plain: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    systemKey:
+      type: http
+      scheme: bearer
+      description: "System API key `ck_<id>_<secret>` with scopes capture, check, feed, read."
+    staff:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: OIDC access token. Roles administrator, compliance_owner, operator, auditor from the configured claim.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    Principal:
+      name: principal
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/PrincipalID" }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+
+  responses:
+    BadRequest:
+      description: Malformed request or unknown reference.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing or invalid credential.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Credential lacks the scope or role.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: No such resource.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    InProgress:
+      description: "`in_progress`: a request with the same `Idempotency-Key` is still being processed. Retry after it completes; a key left in flight by a dead instance is taken over by a retry after 60 s."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RateLimited:
+      description: "`rate_limited`: the client address or the credential is over the limit the operator set with `--rate-limit-ip` or `--rate-limit-caller`. The limiter is off by default. Wait `Retry-After` seconds and retry; a retry with the same `Idempotency-Key` is safe."
+      headers:
+        Retry-After:
+          description: Whole seconds to wait before the next request, at least 1.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooLarge:
+      description: "`payload_too_large`: the body exceeds the limit, 1 MiB, or 16 MiB for publishing a config and verifying an export."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Error:
+      description: "Any other failure, for example 503 `storage_unavailable`, 503 `identity_provider_unavailable` or 500 `internal`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unavailable:
+      description: Storage unavailable. Retry with the same Idempotency-Key.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    ID:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+      description: Config identifier (purpose, notice, system, data item).
+    PrincipalID:
+      type: string
+      pattern: "^[A-Za-z0-9._:@-]{1,128}$"
+      description: The fiduciary's own identifier for the person. Opaque to this system; personal data to the extent the fiduciary can link it.
+    Language:
+      type: string
+      enum: [en, as, bn, brx, doi, gu, hi, kn, ks, kok, mai, ml, mni, mr, ne, or, pa, sa, sat, sd, ta, te, ur]
+      description: English and the 22 Eighth Schedule languages, ISO 639 codes.
+    Hash:
+      type: string
+      pattern: "^sha256:[0-9a-f]{64}$"
+    State:
+      type: string
+      enum: [active, declined, withdrawn, expired, superseded, never_asked]
+    Reason:
+      type: string
+      enum: [never_asked, declined, withdrawn, expired, superseded, child_barred, purpose_retired, not_mapped]
+    Basis:
+      type: string
+      enum: [consent, legitimate_use, law]
+      description: Why a result is valid. `law` is a withdrawn purpose that continues under DEF-3.
+    Channel:
+      type: string
+      description: A label from the config's channel list (defaults app, web, branch, call_centre, whatsapp, sms, ivr, cookie).
+    Method:
+      type: string
+      enum: [screen, read_aloud, api, import]
+    Choice:
+      type: string
+      enum: [accept, decline]
+    Actor:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [principal, guardian, operator] }
+        id:
+          type: string
+          maxLength: 128
+          description: Required for guardian and operator. A guardian id is the fiduciary's identifier for the guardian, a pseudonymous reference like the principal id.
+        verification:
+          type: object
+          description: Guardian only. The fiduciary's verification reference (CAP-4). The product does not verify.
+          required: [method, reference]
+          properties:
+            method: { type: string, maxLength: 64 }
+            place: { type: string, maxLength: 128 }
+            reference: { type: string, maxLength: 128 }
+    RecordedBy:
+      type: object
+      description: The staff member whose session or branch app submitted the capture (STO-6). Absent when no staff member was involved.
+      required: [subject]
+      properties:
+        subject: { type: string, maxLength: 256, description: "OIDC subject, or the branch app's staff identifier." }
+    NoticeRef:
+      type: object
+      required: [id, version, language, hash]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        version: { type: integer, minimum: 1 }
+        language: { $ref: "#/components/schemas/Language" }
+        hash: { $ref: "#/components/schemas/Hash" }
+        privacy_policy_hash: { $ref: "#/components/schemas/Hash" }
+    NoticeLinks:
+      type: object
+      required: [withdraw, rights, complain_to_board]
+      properties:
+        withdraw: { type: string, format: uri }
+        rights: { type: string, format: uri }
+        complain_to_board: { type: string, format: uri }
+        privacy_policy: { type: string, format: uri }
+    Custom:
+      type: object
+      description: |
+        Fiduciary-defined fields (STO-3). Values are strings, integers, booleans, null, or objects and arrays of those.
+        Integers must lie in [-(2^53 - 1), 2^53 - 1] so every RFC 8785 implementation canonicalises them identically; floats and
+        larger integers are rejected (`custom_value_type`). Omitted from the event when empty.
+      additionalProperties: true
+      maxProperties: 32
+
+    CaptureRequest:
+      type: object
+      required: [principal, actor, channel, method, choices]
+      properties:
+        principal: { $ref: "#/components/schemas/PrincipalID" }
+        child_or_ward:
+          type: boolean
+          description: |
+            Sets the principal's flag. Required true when actor is guardian. Omitted keeps the current value.
+            A principal actor is refused (`guardian_required`) when the principal is flagged and a guardian actor must send
+            true, so only an operator can clear the flag.
+        actor: { $ref: "#/components/schemas/Actor" }
+        recorded_by: { $ref: "#/components/schemas/RecordedBy" }
+        channel: { $ref: "#/components/schemas/Channel" }
+        method: { $ref: "#/components/schemas/Method" }
+        notice:
+          $ref: "#/components/schemas/NoticeRef"
+          description: Required when any choice is `accept` and the capture is not an import.
+        choices:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [purpose, choice]
+            properties:
+              purpose: { $ref: "#/components/schemas/ID" }
+              choice: { $ref: "#/components/schemas/Choice" }
+              preselected: { type: boolean, default: false }
+        import:
+          type: object
+          description: Present for consents collected before adoption (CAP-7). Method must be `import`.
+          required: [source, original_at]
+          properties:
+            source: { type: string, maxLength: 128 }
+            original_at: { type: string, format: date-time }
+        custom: { $ref: "#/components/schemas/Custom" }
+
+    Event:
+      type: object
+      description: |
+        The hashed document exactly as stored. Optional members (`notice`, `import`, `recorded_by`, `custom`) are omitted, never null.
+        The feed position is carried by the FeedEntry, not the event. See docs/design.md section 5.
+      required: [id, type, at, principal, n, prev, config_version, system]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [given, declined, changed, renewed, withdrawn, expired, superseded, imported, notice_sent, message, config_published, checks_digest]
+        at: { type: string, format: date-time }
+        principal: { type: string }
+        n: { type: integer, format: int64 }
+        prev: { oneOf: [{ $ref: "#/components/schemas/Hash" }, { type: "null" }] }
+        config_version: { type: integer }
+        system: { type: string }
+        purpose: { $ref: "#/components/schemas/ID" }
+        purpose_version: { type: integer }
+        choice: { $ref: "#/components/schemas/Choice" }
+        notice: { $ref: "#/components/schemas/NoticeRef" }
+        channel: { $ref: "#/components/schemas/Channel" }
+        method: { $ref: "#/components/schemas/Method" }
+        actor: { $ref: "#/components/schemas/Actor" }
+        recorded_by: { $ref: "#/components/schemas/RecordedBy" }
+        child_or_ward: { type: boolean }
+        preselected: { type: boolean }
+        stale_notice: { type: boolean }
+        import:
+          type: object
+          required: [source, original_at]
+          properties:
+            source: { type: string }
+            original_at: { type: string, format: date-time }
+        custom: { $ref: "#/components/schemas/Custom" }
+        grace_ends: { type: string, format: date-time, description: superseded only }
+        template:
+          type: string
+          enum: [consent_given, consent_declined, consent_changed, consent_renewed, withdrawal_effective, expiry_reminder, reconsent_needed]
+          description: message only
+        language: { $ref: "#/components/schemas/Language" }
+        to_system: { $ref: "#/components/schemas/ID" }
+        event: { type: string, format: uuid, description: "message only: the acknowledged event; absent for reminders" }
+        text: { type: string, description: message only }
+        version: { type: integer, description: config_published only }
+        hash: { $ref: "#/components/schemas/Hash", description: "config_published: bundle hash; checks_digest: digest over the day's rows" }
+        by: { type: string, description: config_published only }
+        day: { type: string, format: date, description: "checks_digest only: the closed UTC day; bounds are midnight to midnight UTC" }
+        partition: { type: string, description: "checks_digest only: the monthly checks partition holding the rows, `checks_YYYY_MM`" }
+        count: { type: integer, format: int64, description: "checks_digest only: rows digested" }
+      example:
+        id: 019254e8-7b1c-7d2e-9f30-4a5b6c7d8e9f
+        type: given
+        at: "2026-09-01T09:00:00+05:30"
+        principal: CUST-0042871
+        n: 1
+        prev: null
+        config_version: 6
+        system: branch-tablet-app
+        purpose: loan-offers-sms
+        purpose_version: 3
+        choice: accept
+        notice: { id: onboarding, version: 5, language: hi, hash: "sha256:9f2c4a1b0e7d6c5b4a3928170f6e5d4c3b2a19087f6e5d4c3b2a19087f6e41a0" }
+        channel: branch
+        method: read_aloud
+        actor: { type: operator, id: OP-117 }
+        recorded_by: { subject: OP-117 }
+        child_or_ward: false
+        preselected: false
+        stale_notice: false
+        custom: { branch_code: PUN-04 }
+
+    FeedEntry:
+      type: object
+      required: [seq, ack_required, event]
+      properties:
+        seq: { type: integer, format: int64 }
+        ack_required: { type: boolean }
+        event: { $ref: "#/components/schemas/Event" }
+
+    CheckResult:
+      type: object
+      required: [principal, purpose, valid]
+      properties:
+        principal: { $ref: "#/components/schemas/PrincipalID" }
+        purpose: { $ref: "#/components/schemas/ID" }
+        valid: { type: boolean }
+        basis: { $ref: "#/components/schemas/Basis" }
+        until:
+          type: string
+          format: date-time
+          description: "When validity ends (expiry or grace end), if bounded."
+        reason: { $ref: "#/components/schemas/Reason" }
+
+    CheckRecord:
+      type: object
+      required: [at, system, purpose, valid]
+      properties:
+        at: { type: string, format: date-time }
+        system: { $ref: "#/components/schemas/ID" }
+        purpose: { $ref: "#/components/schemas/ID" }
+        valid: { type: boolean }
+        reason: { $ref: "#/components/schemas/Reason" }
+
+    ArtefactPurpose:
+      type: object
+      required: [label, state, valid, legal_basis]
+      properties:
+        label:
+          type: string
+          description: Purpose name in the language of the principal's last notice, English when the purpose has no label in it.
+        state: { $ref: "#/components/schemas/State" }
+        valid: { type: boolean }
+        basis: { $ref: "#/components/schemas/Basis" }
+        reason: { $ref: "#/components/schemas/Reason" }
+        until: { type: string, format: date-time }
+        legal_basis: { type: string, enum: [consent, legitimate_use] }
+        clause: { type: string, description: s.7 clause for legitimate use. }
+        purpose_version: { type: integer }
+        notice: { $ref: "#/components/schemas/NoticeRef" }
+        since: { type: string, format: date-time }
+        expires: { type: string, format: date-time }
+        grace_ends: { type: string, format: date-time }
+        reask_after: { type: string, format: date-time }
+        channel: { $ref: "#/components/schemas/Channel" }
+        stale_notice: { type: boolean }
+        notice_pending: { type: boolean }
+        continues_after_withdrawal:
+          type: string
+          description: "Reason shown to the person (DEF-3), in the notice language."
+
+    Artefact:
+      type: object
+      required: [schema, fiduciary, principal, child_or_ward, as_of, chain, config_version, purposes, signature]
+      properties:
+        schema: { type: string, const: consent-artefact/1 }
+        fiduciary:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        principal: { $ref: "#/components/schemas/PrincipalID" }
+        child_or_ward: { type: boolean }
+        as_of: { type: string, format: date-time }
+        chain:
+          type: object
+          required: [n, head]
+          properties:
+            n: { type: integer, format: int64 }
+            head: { oneOf: [{ $ref: "#/components/schemas/Hash" }, { type: "null" }] }
+        config_version: { type: integer }
+        purposes:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/ArtefactPurpose" }
+        signature:
+          type: string
+          description: Detached compact JWS (EdDSA, b64=false) over JCS of this object without `signature`.
+
+    Evidence:
+      type: object
+      required: [schema, exported_at, fiduciary, principal, chain, config_versions, notices, events, artefact, signature]
+      properties:
+        schema: { type: string, const: consent-evidence/1 }
+        exported_at: { type: string, format: date-time }
+        fiduciary:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        principal: { $ref: "#/components/schemas/PrincipalID" }
+        chain:
+          type: object
+          required: [n, head]
+          properties:
+            n: { type: integer, format: int64 }
+            head: { oneOf: [{ $ref: "#/components/schemas/Hash" }, { type: "null" }] }
+        config_versions:
+          type: array
+          items:
+            type: object
+            required: [version, hash, published_at, policy, purposes]
+            properties:
+              version: { type: integer }
+              hash: { $ref: "#/components/schemas/Hash" }
+              published_at: { type: string, format: date-time }
+              policy:
+                type: object
+                description: The policy in that version, enough to re-derive re-ask and grace windows offline.
+                additionalProperties: true
+              purposes:
+                type: object
+                description: Purpose definitions in that version, enough to re-derive state offline.
+                additionalProperties: true
+        notices:
+          type: array
+          items:
+            type: object
+            required: [id, version, language, hash, text]
+            properties:
+              id: { $ref: "#/components/schemas/ID" }
+              version: { type: integer }
+              language: { $ref: "#/components/schemas/Language" }
+              hash: { $ref: "#/components/schemas/Hash" }
+              privacy_policy_hash: { $ref: "#/components/schemas/Hash" }
+              text: { type: string }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/Event" }
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/CheckRecord" }
+        artefact: { $ref: "#/components/schemas/Artefact" }
+        signature: { type: string }
+
+    RenderedNotices:
+      type: object
+      description: "notices[id][version][language] = {text, hash, privacy_policy_hash?}"
+      additionalProperties:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties:
+            type: object
+            required: [text, hash]
+            properties:
+              text: { type: string }
+              hash: { $ref: "#/components/schemas/Hash" }
+              privacy_policy_hash: { $ref: "#/components/schemas/Hash" }
+
+    RenderedMessages:
+      type: object
+      description: "messages[language][template][purpose] = text, rendered at publish with only `{{expiry_date}}` left for the engine"
+      additionalProperties:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties: { type: string }
+
+    ConfigVersion:
+      type: object
+      required: [version, hash, published_at, published_by, config, notices, messages]
+      properties:
+        version: { type: integer }
+        hash: { $ref: "#/components/schemas/Hash" }
+        published_at: { type: string, format: date-time }
+        published_by: { type: string }
+        config: { type: object }
+        notices: { $ref: "#/components/schemas/RenderedNotices" }
+        messages: { $ref: "#/components/schemas/RenderedMessages" }
+
+    Stats:
+      type: object
+      required: [as_of, config_version, purposes, channels_30d, unacknowledged]
+      properties:
+        as_of: { type: string, format: date-time }
+        config_version: { type: integer }
+        purposes:
+          type: object
+          additionalProperties:
+            type: object
+            required: [by_state, stale_notice, notice_pending, expiring_within_reminder, needs_reconsent]
+            properties:
+              by_state:
+                type: object
+                additionalProperties: { type: integer }
+              stale_notice: { type: integer }
+              notice_pending: { type: integer }
+              expiring_within_reminder: { type: integer }
+              needs_reconsent:
+                type: integer
+                description: "Superseded consents, in or out of grace (MAN-5)."
+        channels_30d:
+          type: object
+          description: Consent events per channel per type over the trailing 30 days.
+          additionalProperties:
+            type: object
+            additionalProperties: { type: integer }
+        unacknowledged:
+          type: object
+          description: Pending stop acknowledgements per system (WDR-6).
+          additionalProperties: { type: integer }
+
+    FieldError:
+      type: object
+      description: One problem with a request, as listed in `errors[]` of a 422.
+      required: [code, message]
+      properties:
+        field:
+          type: string
+          description: JSON pointer to the offending member, such as /choices/1/purpose. Absent when the problem concerns the request as a whole.
+        code:
+          type: string
+          description: The 422 code, such as purpose_unknown.
+        message: { type: string }
+
+    FieldProblem:
+      description: A 422 that names each problem with the request. Every independent problem is listed, not only the first.
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              minItems: 1
+              items: { $ref: "#/components/schemas/FieldError" }
+
+    Problem:
+      type: object
+      description: RFC 9457.
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          description: |
+            Per-item findings. A 409 lists refusals. A 422 lists every independent problem in the request
+            (see `FieldProblem`), except config publishing, which lists `path` and `message` per finding.
+          items:
+            type: object
+            additionalProperties: true

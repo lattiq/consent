@@ -614,7 +614,7 @@ Benchmark publishes: single check p50/p99, 100x5 batch p99, capture p99, feed re
 
 ## 18. Observability
 
-`GET /healthz` (process up) and `GET /readyz` (database reachable, config loaded, signing key loaded, not shutting down) are served on the API listener without auth; they carry no data.
+`GET /healthz` (process up) and `GET /readyz` (database reachable, config loaded, signing key loaded, not shutting down) are served on the API listener without auth; they carry no data. So is `GET /openapi.yaml`, the contract of the running version. With `--docs` the API listener also serves an interactive reference at `/docs`; it is off by default because the page loads a script from a CDN.
 
 All three signals use OpenTelemetry ([ADR 0013](adr/0013-opentelemetry-metrics.md)), with one resource on each: `service.name` (`consent`, or `OTEL_SERVICE_NAME`), `service.version`, `deployment.environment.name` (`--environment`), the SDK and host attributes, and anything in `OTEL_RESOURCE_ATTRIBUTES`. Names follow the OpenTelemetry semantic conventions; the server's own instruments are under `consent.*`.
 

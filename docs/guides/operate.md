@@ -24,7 +24,7 @@ A deployment uses two ports. Everything from 8082 up is for demos and local deve
 
 | Port | What listens | Deployed |
 | --- | --- | --- |
-| 8080 | API listener (`--addr`). | yes |
+| 8080 | API listener (`--addr`). With `--docs` it also serves the API reference at `/docs`. | yes |
 | 8081 | Admin listener with `/metrics` (`--metrics-addr`), on 127.0.0.1 by default | yes |
 | 8082 | Web components demo (`frontend/web/demo`) | no |
 | 8083 | Staff console demo (`frontend/console/demo`) | no |
@@ -53,6 +53,7 @@ A deployment uses two ports. Everything from 8082 up is for demos and local deve
 | `--write-timeout` | `45s` | Longest time to write a response. At least `30s`, the request deadline |
 | `--idle-timeout` | `2m` | Longest idle wait on a kept-alive connection. At least `1s` |
 | `--environment` | none | Deployment name, such as `staging`: `deployment.environment.name` on every log line, span and metric |
+| `--docs` | off | Serve the API reference with Try it at `/docs`. The page loads a pinned, integrity-checked script from cdn.jsdelivr.net and has a strict Content-Security-Policy. `/openapi.yaml` is served either way |
 | `--print-config` | off | Print the resolved settings and exit |
 
 ### Logs

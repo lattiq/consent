@@ -24,6 +24,7 @@ The first public release.
 - Embeddable web components for notices, consent management and banners, and a read-only staff console.
 - Client SDKs with offline evidence verification in Go, Python, TypeScript and Java.
 - Bruno collection covering every API operation.
+- The server serves its OpenAPI document at `GET /openapi.yaml`, and with `--docs` an API reference with Try it at `/docs`, built on Scalar. A workflow publishes the same reference to GitHub Pages on each release.
 - Docker image, Compose file, Helm chart and Prometheus alert rules.
 
 [Unreleased]: https://github.com/lattiq/consent/compare/v0.1.0...HEAD

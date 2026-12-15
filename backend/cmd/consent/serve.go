@@ -54,7 +54,7 @@ type serveOptions struct {
 	traceSampleRatio                                                         float64
 	traceSampleRatioSet                                                      bool // given by flag or CONSENT_TRACE_SAMPLE_RATIO, so it beats OTEL_TRACES_SAMPLER
 	rateLimits                                                               api.RateLimits
-	printConfig                                                              bool
+	printConfig, docs                                                        bool
 	resolved                                                                 map[string]string // every flag after environment and command line, for --print-config
 	known                                                                    map[string]bool   // environment variables some command reads
 }
@@ -104,6 +104,7 @@ func parseServe(args []string, stderr io.Writer) (*serveOptions, error) {
 		callerRate  = f.float("rate-limit-caller", 0, "requests per second allowed for one system or staff subject after authentication; 0 is off")
 		callerBurst = f.num("rate-limit-caller-burst", 0, "burst for --rate-limit-caller; default is twice the rate, at least 1")
 		ipHeader    = f.str("rate-limit-ip-header", "", "header a trusted proxy sets with the client address, such as X-Real-IP; the last address in it is used. Empty uses the connection's address")
+		docs        = f.toggle("docs", false, "serve the API reference with Try it at /docs; it loads a pinned script from cdn.jsdelivr.net")
 		printConfig = f.toggle("print-config", false, "print the resolved settings as JSON, secrets redacted, and exit")
 	)
 	if _, err := f.parse(args, 0); err != nil {
@@ -123,7 +124,7 @@ func parseServe(args []string, stderr io.Writer) (*serveOptions, error) {
 		timeouts:   httpTimeouts{read: *readTO, write: *writeTO, idle: *idleTO},
 		dbMaxConns: *maxConns, dbConnMaxLifetime: *maxLife, dbConnMaxIdleTime: *maxIdle,
 		logLevel: *logLevel, logFormat: *logFormat, environment: *environment,
-		otlpEndpoint: *otlp, traceSampleRatio: *sample, printConfig: *printConfig,
+		otlpEndpoint: *otlp, traceSampleRatio: *sample, printConfig: *printConfig, docs: *docs,
 		rateLimits: api.RateLimits{
 			IP: limitOf(*ipRate, *ipBurst), Caller: limitOf(*callerRate, *callerBurst), IPHeader: *ipHeader,
 		}}
@@ -321,7 +322,7 @@ func openApp(ctx context.Context, o *serveOptions, log *slog.Logger, tel *obs.Te
 	return &app{
 		st: st, history: history, src: src, log: log, tel: tel, bg: bg, stopBG: stopBG, exit: os.Exit,
 		srv: &api.Server{Engine: eng, Store: st, Auth: &auth.Authenticator{Keys: st, OIDC: o.oidc}, Metrics: metrics, Log: log,
-			Version: version, RateLimits: o.rateLimits},
+			Version: version, RateLimits: o.rateLimits, Docs: o.docs},
 		runner: &jobs.Runner{Store: st, Engine: eng, Recorder: metrics, Log: log},
 	}, nil
 }

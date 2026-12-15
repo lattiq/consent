@@ -34,20 +34,28 @@ servers:
 
 tags:
   - name: capture
+    x-displayName: Capture
     description: Record choices (give, change, renew, withdraw, import).
   - name: principals
+    x-displayName: Principals
     description: One person's artefact, history, checks and notices.
   - name: check
+    x-displayName: Checks
     description: Validity checks by downstream systems.
   - name: feed
+    x-displayName: Change feed
     description: Change feed and acknowledgements.
   - name: config
+    x-displayName: Configuration
     description: Published config versions and notice texts.
   - name: evidence
+    x-displayName: Evidence
     description: Signed exports, verification and signing keys.
   - name: compliance
+    x-displayName: Compliance
     description: Listings, stats and system status for the compliance owner.
   - name: ops
+    x-displayName: Operations
     description: Health and metrics.
 
 security:
@@ -1045,6 +1053,20 @@ paths:
       responses:
         "200": { description: Ready, content: { text/plain: { schema: { type: string, const: ok } } } }
         "503": { description: Not ready, content: { text/plain: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /openapi.yaml:
+    servers: [{ url: / }]
+    get:
+      tags: [ops]
+      operationId: getOpenAPI
+      summary: This document
+      description: |
+        The OpenAPI document of the running version, for code generators and API clients. Public, like `/v1/jwks`.
+        A server started with `--docs` also serves an interactive reference of it at `/docs`.
+      security: []
+      responses:
+        "200": { description: The document, content: { application/yaml: { schema: { type: string } } } }
         default: { $ref: "#/components/responses/Error" }
 
   /metrics:

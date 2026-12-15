@@ -339,6 +339,7 @@ func TestContract(t *testing.T) {
 	// ops
 	sp.check("health", e.call("GET", "/healthz", "", nil), 200)
 	sp.check("ready", e.call("GET", "/readyz", "", nil), 200)
+	sp.check("getOpenAPI", e.call("GET", "/openapi.yaml", "", nil), 200)
 	resp, err := http.Get(e.admin.URL + "/metrics")
 	if err != nil {
 		t.Fatal(err)

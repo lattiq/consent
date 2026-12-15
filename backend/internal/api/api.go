@@ -56,6 +56,8 @@ type Server struct {
 	Log        *slog.Logger
 	// Version is reported in the X-Consent-Version header of /healthz.
 	Version string
+	// Docs serves the API reference at /docs. /openapi.yaml is served either way.
+	Docs bool
 
 	lims     *limits
 	limsOnce sync.Once
@@ -73,7 +75,8 @@ var (
 	complianceRO = []string{auth.RoleAdministrator, auth.RoleComplianceOwner, auth.RoleAuditor}
 )
 
-// Handler returns the API router with /v1, /healthz, /readyz and the catch-all 404 mounted.
+// Handler returns the API router with /v1, /healthz, /readyz, /openapi.yaml, /docs when Docs is
+// set, and the catch-all 404 mounted.
 func (s *Server) Handler() http.Handler {
 	s.limsOnce.Do(func() { s.lims = newLimits(s.RateLimits) })
 	mux := http.NewServeMux()
@@ -107,6 +110,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/jwks", s.observe("/v1/jwks", "getJWKS", http.HandlerFunc(s.getJWKS)))
 	mux.Handle("GET /healthz", s.observe("/healthz", "health", http.HandlerFunc(s.health)))
 	mux.Handle("GET /readyz", s.observe("/readyz", "ready", http.HandlerFunc(s.ready)))
+	mux.Handle("GET /openapi.yaml", s.observe("/openapi.yaml", "getOpenAPI", http.HandlerFunc(s.spec)))
+	if s.Docs {
+		mux.Handle("GET /docs", s.observe("/docs", "docs", http.HandlerFunc(s.docsPage)))
+		// The page links its files relative to /docs, so /docs/ redirects there.
+		mux.Handle("GET /docs/{$}", http.RedirectHandler("/docs", http.StatusMovedPermanently))
+		mux.Handle("GET /docs/app.js", s.observe("/docs/app.js", "docsScript", http.HandlerFunc(s.docsScript)))
+	}
 	mux.Handle("/", s.observe("", "unmatched", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, newProblem(http.StatusNotFound, ProblemNotFound, "no such route"))
 	})))

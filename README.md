@@ -8,6 +8,7 @@ It is for data fiduciaries that need consent management without buying a platfor
 
 ## Quickstart (15 minutes, no Docker)
 
+
 Run every command from the repository root. You need Go 1.26, Node 22 or later, curl, Python 3 (for pretty-printing) and the Postgres 16 server and client tools (`initdb`, `pg_ctl`, `psql`, `createdb`). On macOS: `brew install postgresql@16`. On Debian or Ubuntu: `sudo apt install postgresql-16`, then `export PATH=/usr/lib/postgresql/16/bin:$PATH`. Without a package manager, any Postgres 16 you can reach works: skip step 2, set `CONSENT_DB_URL` to it in step 3, and run the one `psql` command in step 3 from any machine that has it.
 
 ### 1. Build
@@ -241,6 +242,7 @@ pg_ctl -D ./pgdata stop
 | [docs/channels](docs/channels) and [docs/checklists](docs/checklists) | per-channel capture patterns and review checklists |
 | [api/openapi.yaml](api/openapi.yaml) | the HTTP contract |
 | [api/bruno](api/bruno) | a Bruno collection for every operation, run with `make api-test` |
+| `/docs` on a server started with `--docs` | the API reference with Try it. The server always serves the spec at `/openapi.yaml`. |
 | [deploy/README.md](deploy/README.md) | Compose, Helm, alerts, releases |
 | `sdk/go`, `sdk/java`, `sdk/python`, `sdk/typescript` | clients and offline verifiers |
 

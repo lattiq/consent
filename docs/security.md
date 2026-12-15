@@ -35,7 +35,7 @@ describes what the code does today. Where a control has limits, the limits are s
 3. Application to Postgres. The app role can insert and select events, not update or delete them.
 4. Application to the identity provider. Token verification fetches its keys; if it is down the answer is 503, not 401 and not allow.
 5. Operator machine to the API. The CLI sends a rendered bundle; the server never reads a path from a request.
-6. Browser to the API. The web components run in the fiduciary's page and hold no token; the console holds a staff token for the tab only.
+6. Browser to the API. The web components run in the fiduciary's page and hold no token; the console holds a staff token for the tab only. The API reference at `/docs`, off unless the server runs with `--docs`, holds whatever key the reader pastes, for the tab only. Its Content-Security-Policy allows scripts from the server and the pinned Scalar bundle on cdn.jsdelivr.net, and requests to the server only.
 
 ## Data classes
 

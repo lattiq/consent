@@ -30,6 +30,7 @@ Inside `backend/`:
 | `content/` | Notice and message templates per language, and the checker |
 | `defaults/` | DPDP defaults loaded by the config |
 | `schema/` | JSON Schema for the config file |
+| `openapi/` | The copy of `api/openapi.yaml` and the API reference page the server embeds for `/openapi.yaml` and `/docs` |
 | `examples/lending/` | A complete example config, used by tests and the quickstart |
 | `bench/` | Load benchmark |
 | `tools/devidp/` | A development-only OIDC provider |
@@ -70,7 +71,7 @@ SDK, frontend and content checks have their own targets in the Makefile and thei
 - Logging is `log/slog`. Use the `*Context` calls so the request and trace ids are added, and name messages `component.Method verb`, for example `jobs.Runner job errored`. Never log a principal id at info level, a key, a token or a request body.
 - Evidence rules are frozen: canonicalisation, normalisation and hashing do not change without a new ADR. Tests with fixed vectors guard them.
 - Interfaces are declared by the consumer and take only the methods it uses.
-- A new or changed API operation updates `api/openapi.yaml`, gets a request with a status test in `api/bruno/`, and updates the SDKs that call it.
+- A new or changed API operation updates `api/openapi.yaml` (then `go -C backend generate ./openapi` refreshes the copy the server embeds), gets a request with a status test in `api/bruno/`, and updates the SDKs that call it.
 - Every behaviour change has a test. Every flag is documented in [docs/guides/operate.md](docs/guides/operate.md) or [docs/guides/config.md](docs/guides/config.md).
 - Docs: plain words, short sentences, no em dashes. Each page opens with an Audience line and a Scope line.
 - Commits: small and logical, one concern each. Do not commit generated files or secrets.
@@ -87,6 +88,7 @@ Places where this repo departs from common Go service practice, with the reason.
 | Stdlib `flag` CLI, no Cobra or viper | [ADR 0010](docs/adr/0010-stack-and-dependencies.md) |
 | Prometheus pull on a private admin port; tracing opt-in | [ADR 0010](docs/adr/0010-stack-and-dependencies.md) |
 | RFC 9457 problem+json error bodies | [ADR 0010](docs/adr/0010-stack-and-dependencies.md) |
+| `backend/openapi/openapi.yaml` is a committed copy of `api/openapi.yaml`, because the Docker build sees only `backend/`. A test fails while they differ; `go -C backend generate ./openapi` refreshes it. | `backend/openapi/openapi.go` |
 | Package layout by layer, not by domain | [ADR 0012](docs/adr/0012-package-layout.md) |
 | Bearer API keys for systems, direct OIDC for staff | [ADR 0008](docs/adr/0008-authentication.md) |
 | One binary, distroless image, Helm and Compose, signed releases | [ADR 0009](docs/adr/0009-packaging.md) |

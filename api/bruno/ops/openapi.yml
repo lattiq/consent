@@ -1,0 +1,32 @@
+info:
+  name: "OpenAPI document"
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{base_url}}/openapi.yaml"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test('OpenAPI document: status 200', () => {
+            expect(res.getStatus()).to.equal(200);
+        });
+
+        test('OpenAPI document: YAML with the openapi version', () => {
+            expect(res.getHeader('content-type')).to.equal('application/yaml');
+            expect(String(res.getBody())).to.match(/^openapi: 3\.1\./);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  The OpenAPI document of the running version. Public, like `/v1/jwks`. A server started
+  with `--docs` also serves an interactive reference of it at `/docs`.

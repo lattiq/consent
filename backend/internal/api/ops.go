@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+
+	"github.com/lattiq/consent/backend/openapi"
 )
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -49,4 +51,30 @@ func (s *Server) notReady(ctx context.Context) string {
 		return "signing key not loaded"
 	}
 	return ""
+}
+
+// docsPolicy is the Content-Security-Policy of the reference page: scripts only from this server
+// and the pinned Scalar bundle, requests only to this server, nothing framed or posted.
+// Scalar sets styles inline, so inline styles are allowed.
+const docsPolicy = "default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// spec serves the embedded OpenAPI document. It is public, like /v1/jwks, and always on.
+func (s *Server) spec(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/yaml")
+	_, _ = w.Write(openapi.Spec)
+}
+
+// docsPage serves the API reference when the server runs with --docs.
+func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", docsPolicy)
+	h.Set("Referrer-Policy", "no-referrer")
+	_, _ = w.Write(openapi.Page)
+}
+
+func (s *Server) docsScript(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	_, _ = w.Write(openapi.Script)
 }
