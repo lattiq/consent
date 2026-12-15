@@ -6,6 +6,8 @@ It keeps every consent choice as a hash-chained, signed event. Your systems ask 
 
 It is for data fiduciaries that need consent management without buying a platform: lenders, insurers, fintechs and others who run their own infrastructure. You bring a config file that lists your purposes and notices. The server does the rest.
 
+**API reference:** [lattiq.github.io/consent](https://lattiq.github.io/consent/). To send requests from it, run the quickstart below: a local server serves the same reference with Try it.
+
 ## Try it in two minutes (Docker)
 
 You need Docker with Compose. From the repository root:
@@ -257,6 +259,7 @@ pg_ctl -D ./pgdata stop
 | [docs/traceability.md](docs/traceability.md) | each requirement, its code and its test |
 | [docs/channels](docs/channels) and [docs/checklists](docs/checklists) | per-channel capture patterns and review checklists |
 | [api/openapi.yaml](api/openapi.yaml) | the HTTP contract |
+| [lattiq.github.io/consent](https://lattiq.github.io/consent/) | the API reference to read online, published on each release |
 | [api/bruno](api/bruno) | a Bruno collection for every operation, run with `make api-test` |
 | `/docs` on a server started with `--docs` | the API reference with Try it. The server always serves the spec at `/openapi.yaml`. |
 | [deploy/README.md](deploy/README.md) | Compose, Helm, alerts, releases |
