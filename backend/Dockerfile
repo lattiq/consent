@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 # The quickstart image adds a shell for the setup script. It is for deploy/compose/quickstart.yml
 # only and is never published. The production image is the last stage, so a plain
 # `docker build` still produces it.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS quickstart
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS quickstart
 COPY --from=build /out/consent /usr/local/bin/consent
 USER 65532:65532
 ENTRYPOINT ["consent"]
